@@ -65,6 +65,19 @@ ok('excel icon draws filled badge', await T(() => !!document.querySelector(`#can
 ok('excel icon survives save format', await T(() => __d.parseDiagram(__d.serialize(__d.state.active.doc)).nodes[2].type) === 'excel');
 await page.keyboard.press('Delete');
 ok('excel icon removed', (await doc()).nodes.length === 2);
+// 吹き出し: しっぽの向きを書式パネルで変えられ、文字は本体の中央に置く
+await page.click('#palette button[data-shape="callout"]');
+d = await doc();
+ok('callout added with default tail', d.nodes.length === 3 && d.nodes[2].type === 'callout' && d.nodes[2].style.tail === 'bottom-left', JSON.stringify(d.nodes[2]));
+await page.selectOption('#props select[aria-label="しっぽの向き"]', 'top-right');
+ok('tail changed from panel', (await doc()).nodes[2].style.tail === 'top-right');
+ok('callout text centered in body', await T(() => {
+  const n = __d.state.active.doc.nodes[2]; n.text = 'こんにちは'; const svg = __d.exportSvg({ nodes: [n], edges: [] });
+  const y = +/<text x="[\d.]+" y="([\d.]+)"/.exec(svg)[1]; return svg.includes('<path d="M') && y > n.h / 2; // しっぽが上なので本体の中央は下にずれる
+}));
+ok('invalid tail replaced by default', await T(() => __d.parseDiagram(JSON.stringify({ nodes: [{ id: 'a', type: 'callout', x: 0, y: 0, w: 140, h: 80, style: { tail: 'evil' } }, { id: 'b', type: 'rect', x: 0, y: 0, w: 10, h: 10, style: { tail: 'left' } }], edges: [] })).nodes.every((n, i) => i ? !('tail' in n.style) : n.style.tail === 'bottom-left')));
+await T(() => { const t = __d.state.active; t.sel = new Set([t.doc.nodes[2].id]); t.doc.nodes[2].text = ''; __d.commands.remove.run(); });
+ok('callout removed', (await doc()).nodes.length === 2);
 const r0 = d.nodes[0];
 await drag(await scr(r0.x + 30, r0.y + 30), await scr(r0.x + 30, r0.y + 130));
 d = await doc();

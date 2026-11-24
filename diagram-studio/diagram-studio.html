@@ -312,13 +312,13 @@ const FONT = 'system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI","Meiryo",sa
 const SHAPES = {
   rect: { label: '四角', w: 120, h: 60 }, round: { label: '角丸', w: 120, h: 60 }, ellipse: { label: '楕円', w: 120, h: 70 },
   diamond: { label: 'ひし形(判断)', w: 120, h: 80 }, parallelogram: { label: '平行四辺形(入出力)', w: 130, h: 60 }, cylinder: { label: 'データベース', w: 90, h: 80 },
-  document: { label: '書類', w: 120, h: 70 }, note: { label: '付箋', w: 140, h: 90, fill: '#fff7d6', stroke: '#e3c75b' }, text: { label: '文字', w: 120, h: 40, fill: 'none', stroke: 'none' },
+  document: { label: '書類', w: 120, h: 70 }, note: { label: '付箋', w: 140, h: 90, fill: '#fff7d6', stroke: '#e3c75b' }, callout: { label: '吹き出し', w: 140, h: 80, tail: 'bottom-left' }, text: { label: '文字', w: 120, h: 40, fill: 'none', stroke: 'none' },
   frame: { label: '囲み枠', w: 320, h: 220, fill: '#f7f8fa', stroke: '#9aa3b2', dash: true },
   server: { label: 'サーバー', w: 64, h: 64, icon: true }, cloud: { label: 'クラウド', w: 72, h: 64, icon: true }, user: { label: '利用者', w: 64, h: 64, icon: true },
   client: { label: 'PC', w: 64, h: 64, icon: true }, mobile: { label: 'スマートフォン', w: 48, h: 64, icon: true }, storage: { label: 'ストレージ', w: 64, h: 64, icon: true },
   internet: { label: 'インターネット', w: 64, h: 64, icon: true }, excel: { label: 'Excel', w: 64, h: 64, icon: true, stroke: '#2e9e5b' },
 };
-const PALETTE_GROUPS = [['基本', ['rect', 'round', 'ellipse', 'diamond', 'parallelogram', 'cylinder', 'document', 'note', 'text']], ['構成', ['server', 'cloud', 'user', 'client', 'mobile', 'storage', 'internet', 'excel', 'cylinder', 'frame']]];
+const PALETTE_GROUPS = [['基本', ['rect', 'round', 'ellipse', 'diamond', 'parallelogram', 'cylinder', 'document', 'note', 'callout', 'text']], ['構成', ['server', 'cloud', 'user', 'client', 'mobile', 'storage', 'internet', 'excel', 'cylinder', 'frame']]];
 /* アイコンは 24×24 の座標で描き、図形の大きさに合わせて拡大する */
 const ICON_PATHS = {
   server: 'M4 3h16v6H4zM4 9h16v6H4zM4 15h16v6H4zM7 6h.01M7 12h.01M7 18h.01M11 6h6M11 12h6M11 18h6',
@@ -337,6 +337,8 @@ const ICON_FILLS = {
 const FILLS = ['#ffffff', '#f4f5f7', '#e6f2f0', '#e3eefb', '#ece8fb', '#fde8ef', '#fdecdc', '#fff7d6', '#e5f4e3', 'none'];
 const STROKES = ['#4b5565', '#1f2430', '#3d7f79', '#2a70c8', '#6d3fc0', '#c4513a', '#b8741f', '#2e9e5b', '#9aa3b2', 'none'];
 const TEXTS = ['#1f2430', '#4b5565', '#3d7f79', '#2a70c8', '#6d3fc0', '#c4513a', '#b8741f', '#2e9e5b', '#ffffff'];
+/* 吹き出しのしっぽの向き */
+const TAILS = [['bottom-left', '下・左寄り'], ['bottom-right', '下・右寄り'], ['top-left', '上・左寄り'], ['top-right', '上・右寄り'], ['left', '左'], ['right', '右']];
 const SIZES = [11, 12, 14, 16, 20, 24, 32];
 const DEFAULT_STYLE = { fill: '#ffffff', stroke: '#4b5565', color: '#1f2430', size: 14, dash: false, bold: false };
 const DEFAULT_EDGE = { stroke: '#4b5565', dash: false, width: 1.6, route: 'elbow', arrowStart: false, arrowEnd: true };
@@ -349,6 +351,7 @@ function makeNode(type, x, y) {
   if (s.fill) style.fill = s.fill;
   if (s.stroke) style.stroke = s.stroke;
   if (s.dash) style.dash = true;
+  if (s.tail) style.tail = s.tail;
   if (s.icon) style.fill = 'none';
   return { id: newId('n'), type, x, y, w: s.w, h: s.h, text: s.icon || type === 'frame' ? s.label : '', style };
 }
@@ -371,6 +374,7 @@ function parseDiagram(text) {
       if ('width' in o && finite(s.width, 0.5, 12)) o.width = s.width;
       for (const k of ['dash', 'bold', 'arrowStart', 'arrowEnd']) if (k in o && typeof s[k] === 'boolean') o[k] = s[k];
       if ('route' in o && (s.route === 'straight' || s.route === 'elbow')) o.route = s.route;
+      if ('tail' in o && TAILS.some(([v]) => v === s.tail)) o.tail = s.tail;
     }
     return o;
   };
@@ -499,6 +503,22 @@ function nodeBox(n) {
 }
 
 /* ---------- SVG の組み立て(画面と書き出しで共通) ---------- */
+/** 吹き出しの本体(しっぽを除いた角丸の四角)。しっぽは図形の枠の内側に収める */
+function calloutBody(n) {
+  const t = n.style.tail || 'bottom-left', vert = t.startsWith('top') || t.startsWith('bottom');
+  const T = vert ? Math.min(18, n.h * 0.3) : Math.min(18, n.w * 0.2);
+  return { t, x: t === 'left' ? T : 0, y: t.startsWith('top') ? T : 0, w: n.w - (vert ? 0 : T), h: n.h - (vert ? T : 0) };
+}
+function calloutPath(n) {
+  const { t, x, y, w, h } = calloutBody(n), X2 = x + w, Y2 = y + h, r = Math.min(8, w / 4, h / 4);
+  const bw = Math.min(20, w * 0.25), bh = Math.min(16, h * 0.4), cy = y + h / 2;
+  // 時計回りに辺をたどり、しっぽのある辺にだけ三角を差し込む
+  const top = t === 'top-left' ? `H${x + w * 0.2}L${x + w * 0.1} 0L${x + w * 0.2 + bw} ${y}` : t === 'top-right' ? `H${X2 - w * 0.2 - bw}L${X2 - w * 0.1} 0L${X2 - w * 0.2} ${y}` : '';
+  const right = t === 'right' ? `V${cy - bh / 2}L${n.w} ${cy + bh * 0.6}L${X2} ${cy + bh / 2}` : '';
+  const bottom = t === 'bottom-right' ? `H${X2 - w * 0.2}L${X2 - w * 0.1} ${n.h}L${X2 - w * 0.2 - bw} ${Y2}` : t === 'bottom-left' ? `H${x + w * 0.2 + bw}L${x + w * 0.1} ${n.h}L${x + w * 0.2} ${Y2}` : '';
+  const left = t === 'left' ? `V${cy + bh / 2}L0 ${cy + bh * 0.6}L${x} ${cy - bh / 2}` : '';
+  return `M${x + r} ${y}${top}H${X2 - r}A${r} ${r} 0 0 1 ${X2} ${y + r}${right}V${Y2 - r}A${r} ${r} 0 0 1 ${X2 - r} ${Y2}${bottom}H${x + r}A${r} ${r} 0 0 1 ${x} ${Y2 - r}${left}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
+}
 function shapeSvg(n) {
   const { w, h } = n, s = n.style, dash = s.dash ? ' stroke-dasharray="6 4"' : '';
   const paint = `fill="${s.fill}" stroke="${s.stroke}" stroke-width="1.6"${dash}`;
@@ -510,6 +530,7 @@ function shapeSvg(n) {
     case 'cylinder': { const e = Math.min(12, h * 0.18); return `<path d="M0 ${e}v${h - 2 * e}a${w / 2} ${e} 0 0 0 ${w} 0v${-(h - 2 * e)}" ${paint}/><ellipse cx="${w / 2}" cy="${e}" rx="${w / 2}" ry="${e}" ${paint}/>`; }
     case 'document': return `<path d="M0 0H${w}V${h - 8}Q${w * 0.75} ${h - 18} ${w / 2} ${h - 8}T0 ${h - 8}Z" ${paint}/>`;
     case 'note': return `<path d="M0 0H${w - 14}L${w} 14V${h}H0Z" ${paint}/><path d="M${w - 14} 0V14H${w}" fill="none" stroke="${s.stroke}" stroke-width="1.2"/>`;
+    case 'callout': return `<path d="${calloutPath(n)}" stroke-linejoin="round" ${paint}/>`;
     case 'text': return `<rect width="${w}" height="${h}" fill="${s.fill === 'none' ? 'transparent' : s.fill}" stroke="${s.stroke}"${dash}/>`;
     case 'frame': return `<rect width="${w}" height="${h}" rx="6" ${paint}/>`;
     default:
@@ -533,8 +554,9 @@ function textSvg(n) {
     return `<text x="8" y="8" dominant-baseline="hanging" font-weight="700" font-size="${s.size}" fill="${s.color}">${lines.map((l, i) => `<tspan x="8" dy="${i ? lh : 0}">${esc(l) || ' '}</tspan>`).join('')}</text>`;
   }
   const pad = n.type === 'diamond' ? n.w * 0.18 : n.type === 'parallelogram' ? Math.min(20, n.w * 0.2) + 4 : 8;
-  const lines = wrapText(n.text, Math.max(10, n.w - pad * 2), s.size, s.bold), y0 = n.h / 2 - ((lines.length - 1) * lh) / 2;
-  return `<text x="${n.w / 2}" y="${y0}" text-anchor="middle" dominant-baseline="central" ${attrs}>${lines.map((l, i) => `<tspan x="${n.w / 2}" dy="${i ? lh : 0}">${esc(l) || ' '}</tspan>`).join('')}</text>`;
+  const b = n.type === 'callout' ? calloutBody(n) : { x: 0, y: 0, w: n.w, h: n.h }, cx = b.x + b.w / 2; // 吹き出しは、しっぽを除いた本体の中央に置く
+  const lines = wrapText(n.text, Math.max(10, b.w - pad * 2), s.size, s.bold), y0 = b.y + b.h / 2 - ((lines.length - 1) * lh) / 2;
+  return `<text x="${cx}" y="${y0}" text-anchor="middle" dominant-baseline="central" ${attrs}>${lines.map((l, i) => `<tspan x="${cx}" dy="${i ? lh : 0}">${esc(l) || ' '}</tspan>`).join('')}</text>`;
 }
 function nodeSvg(n, interactive) {
   const attrs = interactive ? ` data-node="${esc(n.id)}"` : '';
@@ -827,7 +849,8 @@ function startEdit(target, fresh = false) {
   } else {
     item = nodeById(t.doc, target.id); if (!item) return;
     size = item.style.size;
-    box = SHAPES[item.type].icon ? { x: item.x + item.w / 2 - 70, y: item.y + item.h + 2, w: 140, h: 40 } : { x: item.x, y: item.y, w: Math.max(item.w, 60), h: Math.max(item.h, 30) };
+    const b = item.type === 'callout' ? calloutBody(item) : { x: 0, y: 0, w: item.w, h: item.h };
+    box = SHAPES[item.type].icon ? { x: item.x + item.w / 2 - 70, y: item.y + item.h + 2, w: 140, h: 40 } : { x: item.x + b.x, y: item.y + b.y, w: Math.max(b.w, 60), h: Math.max(b.h, 30) };
   }
   editorEl.hidden = false;
   Object.assign(editorEl.style, {
@@ -1189,6 +1212,12 @@ function renderProps() {
     out.push(sel);
     const ck = (label, key) => { const l = el('label', 'ck'), c = el('input'); c.type = 'checkbox'; c.checked = !!s[key]; c.onchange = () => apply(nodes, (n) => { n.style[key] = c.checked; }); l.append(c, label); return l; };
     out.push(ck('破線', 'dash'), ck('太字', 'bold'));
+    if (nodes.every((n) => n.type === 'callout')) {
+      const ts = el('select'); ts.setAttribute('aria-label', 'しっぽの向き');
+      for (const [v, label] of TAILS) ts.append(new Option(label, v));
+      ts.value = s.tail; ts.onchange = () => apply(nodes, (n) => { n.style.tail = ts.value; });
+      out.push(el('h3', '', 'しっぽの向き'), ts);
+    }
     const btns = el('div', 'btns');
     btns.append(button('最前面へ', '', () => reorder(true)), button('最背面へ', '', () => reorder(false)));
     out.push(el('h3', '', '重なり順'), btns);
