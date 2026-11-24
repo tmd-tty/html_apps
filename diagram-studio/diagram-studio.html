@@ -157,6 +157,8 @@ kbd{font:12px ui-monospace,Menlo,Consolas,monospace;background:var(--panel2);bor
   <i class="sep"></i>
   <button class="tb" data-cmd="front"></button>
   <button class="tb" data-cmd="back"></button>
+  <button class="tb" data-cmd="group"></button>
+  <button class="tb" data-cmd="ungroup"></button>
   <button class="tb" data-cmd="remove"></button>
   <i class="sep"></i>
   <button class="tb" data-cmd="zoomOut"></button>
@@ -215,6 +217,8 @@ const ICONS = {
   redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 0 0 0 10h3"/>',
   front: '<rect x="8" y="8" width="12" height="12" rx="2" fill="currentColor" fill-opacity=".25"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/>',
   back: '<rect x="4" y="4" width="12" height="12" rx="2"/><path d="M20 8v11a1 1 0 0 1-1 1H8"/>',
+  group: '<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2.5"/><rect x="7" y="7" width="6" height="5" rx="1"/><rect x="11" y="12" width="6" height="5" rx="1"/>',
+  ungroup: '<rect x="3" y="3" width="8" height="7" rx="1.5"/><rect x="13" y="14" width="8" height="7" rx="1.5"/><path d="M15 6h3a1 1 0 0 1 1 1v3M9 18H6a1 1 0 0 1-1-1v-3" stroke-dasharray="2 2"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
   zoomIn: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6M11 8v6"/>',
   zoomOut: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M8 11h6"/>',
@@ -309,7 +313,7 @@ const SHAPES = {
   rect: { label: '四角', w: 120, h: 60 }, round: { label: '角丸', w: 120, h: 60 }, ellipse: { label: '楕円', w: 120, h: 70 },
   diamond: { label: 'ひし形(判断)', w: 120, h: 80 }, parallelogram: { label: '平行四辺形(入出力)', w: 130, h: 60 }, cylinder: { label: 'データベース', w: 90, h: 80 },
   document: { label: '書類', w: 120, h: 70 }, note: { label: '付箋', w: 140, h: 90, fill: '#fff7d6', stroke: '#e3c75b' }, text: { label: '文字', w: 120, h: 40, fill: 'none', stroke: 'none' },
-  frame: { label: 'グループの枠', w: 320, h: 220, fill: '#f7f8fa', stroke: '#9aa3b2', dash: true },
+  frame: { label: '囲み枠', w: 320, h: 220, fill: '#f7f8fa', stroke: '#9aa3b2', dash: true },
   server: { label: 'サーバー', w: 64, h: 64, icon: true }, cloud: { label: 'クラウド', w: 72, h: 64, icon: true }, user: { label: '利用者', w: 64, h: 64, icon: true },
   client: { label: 'PC', w: 64, h: 64, icon: true }, mobile: { label: 'スマートフォン', w: 48, h: 64, icon: true }, storage: { label: 'ストレージ', w: 64, h: 64, icon: true },
   internet: { label: 'インターネット', w: 64, h: 64, icon: true }, excel: { label: 'Excel', w: 64, h: 64, icon: true, stroke: '#2e9e5b' },
@@ -350,7 +354,7 @@ function makeNode(type, x, y) {
 }
 
 /* ---------- ファイルの検証 ---------- */
-const COLOR_RE = /^(#[0-9a-f]{6}|none)$/i;
+const COLOR_RE = /^(#[0-9a-f]{6}|none)$/i, GROUP_RE = /^[\w-]{1,64}$/;
 const finite = (v, min, max) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 /** 内容を確かめてから図を返す。不正な場合は例外にして、開いているタブを壊さない */
 function parseDiagram(text) {
@@ -375,8 +379,11 @@ function parseDiagram(text) {
     if (!Object.hasOwn(SHAPES, n.type)) throw new Error(`${i + 1} 件目の図形の種類が不正です`);
     if (!finite(n.x, -1e6, 1e6) || !finite(n.y, -1e6, 1e6) || !finite(n.w, 4, 1e5) || !finite(n.h, 4, 1e5)) throw new Error(`${i + 1} 件目の図形の位置や大きさが不正です`);
     ids.add(n.id);
-    return { id: n.id, type: n.type, x: n.x, y: n.y, w: n.w, h: n.h, text: typeof n.text === 'string' ? n.text.slice(0, 5000) : '', style: style(n.style, makeNode(n.type, 0, 0).style) };
+    const o = { id: n.id, type: n.type, x: n.x, y: n.y, w: n.w, h: n.h, text: typeof n.text === 'string' ? n.text.slice(0, 5000) : '', style: style(n.style, makeNode(n.type, 0, 0).style) };
+    if (typeof n.group === 'string' && GROUP_RE.test(n.group)) o.group = n.group;
+    return o;
   });
+  tidyGroups({ nodes });
   const eids = new Set();
   const SIDES = ['top', 'right', 'bottom', 'left'];
   const edges = d.edges.map((e, i) => {
@@ -393,6 +400,17 @@ function parseDiagram(text) {
   return { nodes, edges };
 }
 const serialize = (doc) => JSON.stringify({ app: 'Diagram Studio', version: 1, nodes: doc.nodes, edges: doc.edges }, null, 2) + '\n';
+
+/* ---------- グループ ---------- */
+/* 明示的にグループ化した図形は、同じ group の ID を持つ。枠の中にあるだけではまとめない */
+/** 図形が1つしか残っていないグループは解く */
+function tidyGroups(doc) {
+  const count = new Map();
+  for (const n of doc.nodes) if (n.group) count.set(n.group, (count.get(n.group) || 0) + 1);
+  for (const n of doc.nodes) if (n.group && count.get(n.group) < 2) delete n.group;
+}
+/** 同じグループの図形(グループに入っていなければ自分だけ) */
+const groupMates = (doc, n) => (n.group ? doc.nodes.filter((m) => m.group === n.group) : [n]);
 
 /* ---------- 形と線の計算 ---------- */
 const measureCtx = document.createElement('canvas').getContext('2d');
@@ -648,6 +666,13 @@ function selectionSvg(t) {
   let out = '';
   const selNodes = t.doc.nodes.filter((n) => t.sel.has(n.id));
   for (const n of selNodes) out += `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" fill="none" stroke="${acc}" stroke-width="${sw}" stroke-dasharray="${4 / k} ${3 / k}" pointer-events="none"/>`;
+  // グループは全体を実線で囲んで、まとまりであることを示す
+  for (const g of new Set(selNodes.map((n) => n.group).filter(Boolean))) {
+    const boxes = t.doc.nodes.filter((n) => n.group === g).map(nodeBox), o = 6 / k;
+    const x1 = Math.min(...boxes.map((b) => b.x)) - o, y1 = Math.min(...boxes.map((b) => b.y)) - o;
+    const x2 = Math.max(...boxes.map((b) => b.x + b.w)) + o, y2 = Math.max(...boxes.map((b) => b.y + b.h)) + o;
+    out += `<rect data-group-box="${esc(g)}" x="${x1}" y="${y1}" width="${x2 - x1}" height="${y2 - y1}" rx="${4 / k}" fill="none" stroke="${acc}" stroke-width="${sw}" pointer-events="none"/>`;
+  }
   if (selNodes.length === 1 && !t.drag) {
     const n = selNodes[0];
     for (const h of HANDLES) { const p = handlePos(n, h); out += `<rect data-handle="${h}" x="${p.x - r}" y="${p.y - r}" width="${r * 2}" height="${r * 2}" fill="#ffffff" stroke="${acc}" stroke-width="${sw}" style="cursor:${h}-resize"/>`; }
@@ -674,6 +699,7 @@ const HISTORY_MAX = 200;
 const snapshot = (t) => JSON.stringify(t.doc);
 /** 図を変えた後に呼ぶ。直前の状態を積み、未保存かどうかを更新する */
 function commit(t = state.active) {
+  tidyGroups(t.doc); // 削除などで1つだけ残ったグループを解く
   const now = snapshot(t);
   if (now !== t.snap) {
     t.past.push(t.snap); if (t.past.length > HISTORY_MAX) t.past.shift();
@@ -724,8 +750,12 @@ function copySelection() {
 function paste() {
   const t = state.active, c = state.clipboard; if (!t || !c) return;
   state.pasteCount++;
-  const off = GRID * 2 * state.pasteCount, map = new Map();
-  const nodes = c.nodes.map((n) => { const m = { ...JSON.parse(JSON.stringify(n)), id: newId('n'), x: n.x + off, y: n.y + off }; map.set(n.id, m.id); return m; });
+  const off = GRID * 2 * state.pasteCount, map = new Map(), groups = new Map();
+  const nodes = c.nodes.map((n) => {
+    const m = { ...JSON.parse(JSON.stringify(n)), id: newId('n'), x: n.x + off, y: n.y + off }; map.set(n.id, m.id);
+    if (n.group) { if (!groups.has(n.group)) groups.set(n.group, newId('g')); m.group = groups.get(n.group); } // 貼り付けたものは元とは別のグループにする
+    return m;
+  });
   const edges = c.edges.map((e) => ({ ...JSON.parse(JSON.stringify(e)), id: newId('e'), from: map.get(e.from), to: map.get(e.to) }));
   t.doc.nodes.push(...nodes.filter((n) => n.type !== 'frame')); t.doc.nodes.unshift(...nodes.filter((n) => n.type === 'frame'));
   t.doc.edges.push(...edges);
@@ -733,6 +763,20 @@ function paste() {
   commit(t);
 }
 function duplicate() { if (copySelection()) paste(); }
+/** 選んだ図形を1つのグループにする。すでにグループに入っている図形は、新しいグループへ移す */
+function groupSelection() {
+  const t = state.active, nodes = selectedNodes(); if (nodes.length < 2) return;
+  const g = newId('g');
+  for (const n of nodes) n.group = g;
+  commit(t);
+}
+function ungroupSelection() {
+  const t = state.active, nodes = selectedNodes().filter((n) => n.group); if (!nodes.length) return;
+  for (const n of nodes) delete n.group;
+  commit(t);
+}
+const canGroup = () => { const nodes = selectedNodes(); return nodes.length >= 2 && !(nodes[0].group && nodes.every((n) => n.group === nodes[0].group) && groupMates(state.active.doc, nodes[0]).length === nodes.length); };
+const canUngroup = () => selectedNodes().some((n) => n.group);
 function reorder(front) {
   const t = state.active; if (!t) return;
   const picked = t.doc.nodes.filter((n) => t.sel.has(n.id)); if (!picked.length) return;
@@ -841,10 +885,10 @@ function initCanvas() {
     if (handle) { const n = nodeById(t.doc, [...t.sel][0]); t.drag = { kind: 'resize', id: n.id, handle, start: p, orig: { x: n.x, y: n.y, w: n.w, h: n.h } }; canvas.setPointerCapture(e.pointerId); return; }
     const nid = hitNode(target), eid = !nid && hitEdge(target);
     if (nid) {
-      if (e.shiftKey) { if (t.sel.has(nid)) t.sel.delete(nid); else t.sel.add(nid); } else if (!t.sel.has(nid)) t.sel = new Set([nid]);
+      // グループに入っている図形は、グループ全体を選ぶ。枠の中にあるだけの図形は選ばない
+      const mates = groupMates(t.doc, nodeById(t.doc, nid)).map((n) => n.id);
+      if (e.shiftKey) { if (t.sel.has(nid)) mates.forEach((id) => t.sel.delete(id)); else mates.forEach((id) => t.sel.add(id)); } else if (!t.sel.has(nid)) t.sel = new Set(mates);
       const moving = t.doc.nodes.filter((n) => t.sel.has(n.id));
-      // 枠を動かすときは、枠の中に収まっている図形も一緒に動かす
-      for (const f of moving.filter((n) => n.type === 'frame')) for (const n of t.doc.nodes) if (n !== f && !t.sel.has(n.id) && n.x >= f.x && n.y >= f.y && n.x + n.w <= f.x + f.w && n.y + n.h <= f.y + f.h) moving.push(n);
       t.drag = { kind: 'move', start: p, orig: moving.map((n) => ({ n, x: n.x, y: n.y })), moved: false };
       canvas.setPointerCapture(e.pointerId); renderCanvas(); return;
     }
@@ -901,7 +945,9 @@ function initCanvas() {
       m.x2 = e.clientX - r.left; m.y2 = e.clientY - r.top;
       const wx1 = (Math.min(m.x1, m.x2) - v.x) / v.k, wy1 = (Math.min(m.y1, m.y2) - v.y) / v.k, wx2 = (Math.max(m.x1, m.x2) - v.x) / v.k, wy2 = (Math.max(m.y1, m.y2) - v.y) / v.k;
       t.sel = new Set(m.base);
-      for (const n of t.doc.nodes) if (n.x >= wx1 && n.y >= wy1 && n.x + n.w <= wx2 && n.y + n.h <= wy2) t.sel.add(n.id);
+      const inside = new Set(t.doc.nodes.filter((n) => n.x >= wx1 && n.y >= wy1 && n.x + n.w <= wx2 && n.y + n.h <= wy2));
+      // グループは、すべての図形が範囲に入ったときだけ選ぶ
+      for (const n of inside) if (groupMates(t.doc, n).every((m) => inside.has(m))) t.sel.add(n.id);
       renderCanvas();
     }
   });
@@ -945,13 +991,15 @@ function initCanvas() {
     const t = state.active; if (!t) return;
     e.preventDefault();
     const nid = hitNode(e.target), eid = !nid && hitEdge(e.target);
-    if (nid && !t.sel.has(nid)) t.sel = new Set([nid]); else if (eid && !t.sel.has(eid)) t.sel = new Set([eid]);
+    if (nid && !t.sel.has(nid)) t.sel = new Set(groupMates(t.doc, nodeById(t.doc, nid)).map((n) => n.id)); else if (eid && !t.sel.has(eid)) t.sel = new Set([eid]);
     renderCanvas();
     const p = toWorld(e), any = t.sel.size > 0, hasNode = t.doc.nodes.some((n) => t.sel.has(n.id));
     const items = any ? [
       { label: '文字を編集', run: () => startEdit(nid ? { type: 'node', id: nid } : { type: 'edge', id: eid || [...t.sel][0] }), hidden: !(nid || eid) },
       { label: 'コピー', hint: keyText({ mod: 1, code: 'KeyC' }), run: copySelection, hidden: !hasNode },
       { label: '複製', hint: keyText({ mod: 1, code: 'KeyD' }), run: duplicate, hidden: !hasNode },
+      { label: 'グループ化', hint: keyText(commands.group.key), run: groupSelection, hidden: !canGroup() },
+      { label: 'グループ解除', hint: keyText(commands.ungroup.key), run: ungroupSelection, hidden: !canUngroup() },
       { label: '最前面へ', run: () => reorder(true), hidden: !hasNode },
       { label: '最背面へ', run: () => reorder(false), hidden: !hasNode },
       '-',
@@ -1129,7 +1177,8 @@ function renderProps() {
   }
   if (nodes.length) {
     const s = nodes[0].style;
-    out.push(el('h3', '', nodes.length > 1 ? `図形 ${nodes.length} 個` : SHAPES[nodes[0].type].label));
+    const oneGroup = nodes.length > 1 && nodes[0].group && nodes.every((n) => n.group === nodes[0].group);
+    out.push(el('h3', '', oneGroup ? `グループ(図形 ${nodes.length} 個)` : nodes.length > 1 ? `図形 ${nodes.length} 個` : SHAPES[nodes[0].type].label));
     out.push(el('h3', '', '塗り'), swatches(FILLS, s.fill, (c) => apply(nodes, (n) => { n.style.fill = c; }), '塗り'));
     out.push(el('h3', '', '線'), swatches(STROKES, s.stroke, (c) => apply(nodes, (n) => { n.style.stroke = c; }), '線'));
     out.push(el('h3', '', '文字の色'), swatches(TEXTS, s.color, (c) => apply(nodes, (n) => { n.style.color = c; }), '文字の色'));
@@ -1538,6 +1587,8 @@ const commands = {
   redo: { label: 'やり直す', icon: 'redo', key: { mod: 1, shift: 1, code: 'KeyZ' }, enabled: () => state.active && state.active.future.length, run() { const t = state.active; if (t) restore(t.future, t.past); } },
   front: { label: '最前面へ', icon: 'front', key: { mod: 1, shift: 1, code: 'BracketRight' }, enabled: () => selectedNodes().length, run: () => reorder(true) },
   back: { label: '最背面へ', icon: 'back', key: { mod: 1, shift: 1, code: 'BracketLeft' }, enabled: () => selectedNodes().length, run: () => reorder(false) },
+  group: { label: 'グループ化', icon: 'group', key: { mod: 1, code: 'KeyG' }, enabled: canGroup, run: groupSelection },
+  ungroup: { label: 'グループ解除', icon: 'ungroup', key: { mod: 1, shift: 1, code: 'KeyG' }, enabled: canUngroup, run: ungroupSelection },
   remove: { label: '削除', icon: 'trash', key: null, hint: 'Delete', enabled: () => state.active && state.active.sel.size, run: deleteSelection },
   zoomOut: { label: '縮小', icon: 'zoomOut', key: { mod: 1, code: 'Minus' }, enabled: () => state.active, run: () => state.active && setZoom(state.active.view.k / 1.25) },
   zoomIn: { label: '拡大', icon: 'zoomIn', key: { mod: 1, code: 'Equal', anyShift: 1 }, enabled: () => state.active, run: () => state.active && setZoom(state.active.view.k * 1.25) },

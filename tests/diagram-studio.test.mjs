@@ -308,6 +308,68 @@ await page.waitForSelector('.modal:has-text("未保存の変更")');
 await page.click('.modal button:has-text("キャンセル")');
 ok('close cancelled keeps tab', (await page.$$('.tab')).length === 2, String((await page.$$('.tab')).length));
 
+// ---- グループ ----
+await page.click('#tree', { button: 'right', position: { x: 60, y: 400 } });
+await page.click('#ctx button:has-text("新しい図")');
+await page.locator('.modal input').fill('grp');
+await page.keyboard.press('Enter');
+await page.waitForSelector('.tab.on:has-text("grp")');
+const ids = await T(() => { const f = __d.addShape('frame', 0, 0), a = __d.addShape('rect', -60, -40), b = __d.addShape('rect', 60, 40), c = __d.addShape('ellipse', 400, 0); __d.state.active.sel.clear(); __d.commands.fit.run(); return { f: f.id, a: a.id, b: b.id, c: c.id }; });
+const node = async (id) => (await doc()).nodes.find((n) => n.id === id);
+const gmid = async (id) => { const n = await node(id); return scr(n.x + n.w / 2, n.y + n.h / 2); };
+const ga = await node(ids.a), gf = await node(ids.f);
+ok('frame label is 囲み枠', gf.text === '囲み枠');
+// 枠を動かしても、中の図形は動かない
+await drag(await scr(gf.x + 12, gf.y + gf.h - 12), await scr(gf.x + 62, gf.y + gf.h + 38));
+ok('frame moves alone', (await node(ids.f)).x === gf.x + 50 && (await node(ids.a)).x === ga.x && (await node(ids.a)).y === ga.y, JSON.stringify([await node(ids.f), await node(ids.a)]));
+ok('group disabled for one shape', await page.$eval('[data-cmd=group]', (b) => b.disabled));
+// グループ化
+await page.mouse.click(...Object.values(await gmid(ids.a)));
+await page.keyboard.down('Shift'); await page.mouse.click(...Object.values(await gmid(ids.b))); await page.keyboard.up('Shift');
+await page.keyboard.press(`${MOD}+g`);
+let gd = await doc(), gid = gd.nodes.find((n) => n.id === ids.a).group;
+ok('ctrl+g groups selection', gid && gd.nodes.find((n) => n.id === ids.b).group === gid && !gd.nodes.find((n) => n.id === ids.c).group && !gd.nodes.find((n) => n.id === ids.f).group);
+ok('group buttons reflect state', await page.$eval('[data-cmd=group]', (b) => b.disabled) && !(await page.$eval('[data-cmd=ungroup]', (b) => b.disabled)));
+await page.keyboard.press('Escape');
+await page.mouse.click(...Object.values(await gmid(ids.a)));
+ok('click selects whole group', await T((ids) => { const s = __d.state.active.sel; return s.size === 2 && s.has(ids.a) && s.has(ids.b); }, ids));
+ok('group outline and panel title', !!(await page.$('[data-group-box]')) && (await page.textContent('#props h3')).includes('グループ'));
+const gb = await node(ids.b), gc = await node(ids.c);
+await page.waitForTimeout(500); // 直前のクリックと合わせてダブルクリックとみなされないようにする
+await drag(await gmid(ids.a), await (async () => { const p = await gmid(ids.a); return { x: p.x + 60, y: p.y + 40 }; })());
+const ma = await node(ids.a), mb = await node(ids.b);
+ok('dragging one moves the group', ma.x - ga.x === mb.x - gb.x && ma.y - ga.y === mb.y - gb.y && ma.x !== ga.x && (await node(ids.c)).x === gc.x, JSON.stringify([ga, ma, gb, mb]));
+// 複製は別のグループになる
+await page.keyboard.press(`${MOD}+d`);
+gd = await doc();
+const copies = gd.nodes.filter((n) => n.group && n.group !== gid);
+ok('duplicate gets its own group', copies.length === 2 && copies[0].group === copies[1].group && gd.nodes.filter((n) => n.group === gid).length === 2);
+await page.keyboard.press(`${MOD}+z`);
+// 保存と読み込み
+await page.keyboard.press(`${MOD}+s`);
+await page.waitForFunction(() => !document.querySelector('.tab.on').classList.contains('dirty'));
+const gsaved = JSON.parse(await readFile('grp.diagram.json'));
+ok('group saved in file', gsaved.nodes.filter((n) => n.group === gid).length === 2);
+ok('group survives parse, invalid group dropped', await T(() => {
+  const d = __d.parseDiagram(JSON.stringify({ nodes: [{ id: 'a', type: 'rect', x: 0, y: 0, w: 10, h: 10, group: 'g1' }, { id: 'b', type: 'rect', x: 0, y: 0, w: 10, h: 10, group: 'g1' }, { id: 'c', type: 'rect', x: 0, y: 0, w: 10, h: 10, group: '<x>' }, { id: 'd', type: 'rect', x: 0, y: 0, w: 10, h: 10, group: 'solo' }], edges: [] }));
+  return d.nodes[0].group === 'g1' && d.nodes[1].group === 'g1' && !('group' in d.nodes[2]) && !('group' in d.nodes[3]);
+}));
+// グループ解除
+await page.mouse.click(...Object.values(await gmid(ids.a)));
+await page.keyboard.press(`${MOD}+Shift+g`);
+ok('ctrl+shift+g ungroups', (await doc()).nodes.every((n) => !n.group));
+await page.keyboard.press('Escape');
+await page.mouse.click(...Object.values(await gmid(ids.a)));
+ok('after ungroup click selects one', await T(() => __d.state.active.sel.size === 1));
+// 右クリックメニューからグループ化し、1つだけ残ったらグループを解く
+await page.keyboard.down('Shift'); await page.mouse.click(...Object.values(await gmid(ids.b))); await page.keyboard.up('Shift');
+await page.mouse.click(...Object.values(await gmid(ids.b)), { button: 'right' });
+await page.click('#ctx button:has-text("グループ化")');
+ok('context menu groups', (await doc()).nodes.filter((n) => n.group).length === 2);
+await T((id) => { __d.state.active.sel = new Set([id]); __d.commands.remove.run(); }, ids.b);
+ok('group with one shape left is dissolved', (await doc()).nodes.every((n) => !n.group));
+await page.click('.tab:has-text("flow")');
+
 // ---- 通信 ----
 ok('no network at all', reqs.length === 0 && hits.length === 0, reqs.join() + hits.join());
 ok('fetch blocked by CSP', await T(async (o) => { try { await fetch(`${o}/x`, { mode: 'no-cors' }); return false; } catch { return true; } }, O));
