@@ -313,7 +313,7 @@ const SHAPES = {
   rect: { label: '四角', w: 120, h: 60 }, round: { label: '角丸', w: 120, h: 60 }, ellipse: { label: '楕円', w: 120, h: 70 },
   diamond: { label: 'ひし形(判断)', w: 120, h: 80 }, parallelogram: { label: '平行四辺形(入出力)', w: 130, h: 60 }, cylinder: { label: 'データベース', w: 90, h: 80 },
   document: { label: '書類', w: 120, h: 70 }, note: { label: '付箋', w: 140, h: 90, fill: '#fff7d6', stroke: '#e3c75b' }, callout: { label: '吹き出し', w: 140, h: 80, tail: 'bottom-left' }, text: { label: '文字', w: 120, h: 40, fill: 'none', stroke: 'none' },
-  frame: { label: '囲み枠', w: 320, h: 220, fill: '#f7f8fa', stroke: '#9aa3b2', dash: true },
+  frame: { label: '囲み枠', w: 320, h: 220, fill: '#f7f8fa', stroke: '#9aa3b2', dash: true, align: 'left', valign: 'top' },
   server: { label: 'サーバー', w: 64, h: 64, icon: true }, cloud: { label: 'クラウド', w: 72, h: 64, icon: true }, user: { label: '利用者', w: 64, h: 64, icon: true },
   client: { label: 'PC', w: 64, h: 64, icon: true }, mobile: { label: 'スマートフォン', w: 48, h: 64, icon: true }, storage: { label: 'ストレージ', w: 64, h: 64, icon: true },
   internet: { label: 'インターネット', w: 64, h: 64, icon: true }, excel: { label: 'Excel', w: 64, h: 64, icon: true, stroke: '#2e9e5b' },
@@ -340,7 +340,9 @@ const TEXTS = ['#1f2430', '#4b5565', '#3d7f79', '#2a70c8', '#6d3fc0', '#c4513a',
 /* 吹き出しのしっぽの向き */
 const TAILS = [['bottom-left', '下・左寄り'], ['bottom-right', '下・右寄り'], ['top-left', '上・左寄り'], ['top-right', '上・右寄り'], ['left', '左'], ['right', '右']];
 const SIZES = [11, 12, 14, 16, 20, 24, 32];
-const DEFAULT_STYLE = { fill: '#ffffff', stroke: '#4b5565', color: '#1f2430', size: 14, dash: false, bold: false };
+const DEFAULT_STYLE = { fill: '#ffffff', stroke: '#4b5565', color: '#1f2430', size: 14, dash: false, bold: false, align: 'center', valign: 'middle' };
+/* 図形の中の文字の位置(左右 / 上下) */
+const ALIGNS = [['left', '左'], ['center', '中央'], ['right', '右']], VALIGNS = [['top', '上'], ['middle', '中央'], ['bottom', '下']];
 const DEFAULT_EDGE = { stroke: '#4b5565', dash: false, width: 1.6, route: 'elbow', arrowStart: false, arrowEnd: true };
 let idSeq = 0;
 const newId = (p) => `${p}${Date.now().toString(36)}${(idSeq++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
@@ -352,6 +354,9 @@ function makeNode(type, x, y) {
   if (s.stroke) style.stroke = s.stroke;
   if (s.dash) style.dash = true;
   if (s.tail) style.tail = s.tail;
+  if (s.align) style.align = s.align;
+  if (s.valign) style.valign = s.valign;
+  if (s.icon) { delete style.align; delete style.valign; } // アイコンの名前は常に下に置く
   if (s.icon) style.fill = 'none';
   return { id: newId('n'), type, x, y, w: s.w, h: s.h, text: s.icon || type === 'frame' ? s.label : '', style };
 }
@@ -374,6 +379,8 @@ function parseDiagram(text) {
       if ('width' in o && finite(s.width, 0.5, 12)) o.width = s.width;
       for (const k of ['dash', 'bold', 'arrowStart', 'arrowEnd']) if (k in o && typeof s[k] === 'boolean') o[k] = s[k];
       if ('route' in o && (s.route === 'straight' || s.route === 'elbow')) o.route = s.route;
+      if ('align' in o && ALIGNS.some(([v]) => v === s.align)) o.align = s.align;
+      if ('valign' in o && VALIGNS.some(([v]) => v === s.valign)) o.valign = s.valign;
       if ('tail' in o && TAILS.some(([v]) => v === s.tail)) o.tail = s.tail;
     }
     return o;
@@ -542,6 +549,14 @@ function shapeSvg(n) {
       return `<rect width="${w}" height="${h}" rx="2" ${paint}/>`;
   }
 }
+/** 文字を寄せたときに形からはみ出さないための余白 */
+function textPad(n) {
+  const w = n.w, h = n.h, side = n.type === 'diamond' ? w * 0.18 : n.type === 'ellipse' ? w * 0.15 : n.type === 'parallelogram' ? Math.min(20, w * 0.2) + 4 : 8;
+  const vert = n.type === 'diamond' ? h * 0.18 : n.type === 'ellipse' ? h * 0.15 : 6, e = Math.min(12, h * 0.18); // e はデータベースの上下の楕円の高さ
+  const top = n.type === 'cylinder' ? e * 2 + 2 : n.type === 'note' ? 12 : vert; // 付箋は右上の折り返しを避ける
+  const bottom = n.type === 'cylinder' ? e + 4 : n.type === 'document' ? 16 : vert; // 書類は下の波を避ける
+  return { left: side, right: side, top, bottom };
+}
 function textSvg(n) {
   if (!n.text) return '';
   const s = n.style, lh = s.size * 1.3, weight = s.bold ? ' font-weight="700"' : '', attrs = `font-size="${s.size}" fill="${s.color}"${weight}`;
@@ -549,14 +564,16 @@ function textSvg(n) {
     const lw = Math.max(n.w + 40, 80), lines = wrapText(n.text, lw, s.size, s.bold);
     return `<text x="${n.w / 2}" y="${n.h + 4}" text-anchor="middle" dominant-baseline="hanging" ${attrs}>${lines.map((l, i) => `<tspan x="${n.w / 2}" dy="${i ? lh : 0}">${esc(l) || ' '}</tspan>`).join('')}</text>`;
   }
-  if (n.type === 'frame') {
-    const lines = wrapText(n.text, n.w - 16, s.size, s.bold);
-    return `<text x="8" y="8" dominant-baseline="hanging" font-weight="700" font-size="${s.size}" fill="${s.color}">${lines.map((l, i) => `<tspan x="8" dy="${i ? lh : 0}">${esc(l) || ' '}</tspan>`).join('')}</text>`;
-  }
-  const pad = n.type === 'diamond' ? n.w * 0.18 : n.type === 'parallelogram' ? Math.min(20, n.w * 0.2) + 4 : 8;
-  const b = n.type === 'callout' ? calloutBody(n) : { x: 0, y: 0, w: n.w, h: n.h }, cx = b.x + b.w / 2; // 吹き出しは、しっぽを除いた本体の中央に置く
-  const lines = wrapText(n.text, Math.max(10, b.w - pad * 2), s.size, s.bold), y0 = b.y + b.h / 2 - ((lines.length - 1) * lh) / 2;
-  return `<text x="${cx}" y="${y0}" text-anchor="middle" dominant-baseline="central" ${attrs}>${lines.map((l, i) => `<tspan x="${cx}" dy="${i ? lh : 0}">${esc(l) || ' '}</tspan>`).join('')}</text>`;
+  const frame = n.type === 'frame', bold = s.bold || frame; // 枠の見出しは常に太字
+  const tattrs = frame ? `font-size="${s.size}" fill="${s.color}" font-weight="700"` : attrs;
+  const { left, right, top, bottom } = textPad(n);
+  const b = n.type === 'callout' ? calloutBody(n) : { x: 0, y: 0, w: n.w, h: n.h }; // 吹き出しは、しっぽを除いた本体に置く
+  const lines = wrapText(n.text, Math.max(10, b.w - left - right), s.size, bold), th = (lines.length - 1) * lh;
+  const align = s.align || 'center', valign = s.valign || 'middle';
+  const x = align === 'left' ? b.x + left : align === 'right' ? b.x + b.w - right : b.x + (b.w + left - right) / 2;
+  const anchor = align === 'left' ? 'start' : align === 'right' ? 'end' : 'middle';
+  const y0 = valign === 'top' ? b.y + top + lh / 2 : valign === 'bottom' ? b.y + b.h - bottom - lh / 2 - th : b.y + (b.h + top - bottom) / 2 - th / 2;
+  return `<text x="${x}" y="${y0}" text-anchor="${anchor}" dominant-baseline="central" ${tattrs}>${lines.map((l, i) => `<tspan x="${x}" dy="${i ? lh : 0}">${esc(l) || ' '}</tspan>`).join('')}</text>`;
 }
 function nodeSvg(n, interactive) {
   const attrs = interactive ? ` data-node="${esc(n.id)}"` : '';
@@ -856,7 +873,7 @@ function startEdit(target, fresh = false) {
   Object.assign(editorEl.style, {
     left: `${r.left - sr.left + v.x + box.x * v.k}px`, top: `${r.top - sr.top + v.y + box.y * v.k}px`,
     width: `${box.w * v.k}px`, height: `${box.h * v.k}px`, fontSize: `${size * v.k}px`, fontFamily: FONT,
-    textAlign: item.type === 'frame' ? 'left' : 'center',
+    textAlign: item.style.align || 'center',
   });
   editorEl.value = item.text || '';
   editorEl.dataset.kind = target.type; editorEl.dataset.id = target.id; editorEl.dataset.fresh = fresh ? '1' : '';
@@ -1217,6 +1234,10 @@ function renderProps() {
       for (const [v, label] of TAILS) ts.append(new Option(label, v));
       ts.value = s.tail; ts.onchange = () => apply(nodes, (n) => { n.style.tail = ts.value; });
       out.push(el('h3', '', 'しっぽの向き'), ts);
+    }
+    if (nodes.every((n) => !SHAPES[n.type].icon)) {
+      out.push(el('h3', '', '文字の位置(左右)'), seg(ALIGNS, s.align, (v) => apply(nodes, (n) => { n.style.align = v; })));
+      out.push(el('h3', '', '文字の位置(上下)'), seg(VALIGNS, s.valign, (v) => apply(nodes, (n) => { n.style.valign = v; })));
     }
     const btns = el('div', 'btns');
     btns.append(button('最前面へ', '', () => reorder(true)), button('最背面へ', '', () => reorder(false)));

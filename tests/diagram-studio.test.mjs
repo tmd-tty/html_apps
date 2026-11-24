@@ -78,6 +78,21 @@ ok('callout text centered in body', await T(() => {
 ok('invalid tail replaced by default', await T(() => __d.parseDiagram(JSON.stringify({ nodes: [{ id: 'a', type: 'callout', x: 0, y: 0, w: 140, h: 80, style: { tail: 'evil' } }, { id: 'b', type: 'rect', x: 0, y: 0, w: 10, h: 10, style: { tail: 'left' } }], edges: [] })).nodes.every((n, i) => i ? !('tail' in n.style) : n.style.tail === 'bottom-left')));
 await T(() => { const t = __d.state.active; t.sel = new Set([t.doc.nodes[2].id]); t.doc.nodes[2].text = ''; __d.commands.remove.run(); });
 ok('callout removed', (await doc()).nodes.length === 2);
+// 文字の位置: 書式パネルで左右と上下を選べる
+await page.click('#palette button[data-shape="rect"]');
+ok('text centered by default', await T(() => { const s = __d.state.active.doc.nodes[2].style; return s.align === 'center' && s.valign === 'middle'; }));
+await page.click('#props h3:has-text("文字の位置(左右)") + .seg button:has-text("右")');
+await page.click('#props h3:has-text("文字の位置(上下)") + .seg button:has-text("下")');
+ok('align set from panel', await T(() => { const s = __d.state.active.doc.nodes[2].style; return s.align === 'right' && s.valign === 'bottom'; }));
+ok('text drawn at bottom right', await T(() => {
+  const n = { ...__d.state.active.doc.nodes[2], text: 'abc' }, svg = __d.exportSvg({ nodes: [n], edges: [] });
+  const m = /<text x="([\d.]+)" y="([\d.]+)" text-anchor="(\w+)"/.exec(svg);
+  return m[3] === 'end' && +m[1] > n.w / 2 && +m[2] > n.h / 2; // 文字の座標は図形の左上が原点
+}));
+ok('frame label stays top-left, icons have no alignment', await T(() => { const f = __d.addShape('frame', 2000, 2000), ic = __d.addShape('server', 2400, 2000), ok = f.style.align === 'left' && f.style.valign === 'top' && !('align' in ic.style); const t = __d.state.active; t.sel = new Set([f.id, ic.id]); __d.commands.remove.run(); return ok; }));
+ok('alignment validated on load', await T(() => { const d = __d.parseDiagram(JSON.stringify({ nodes: [{ id: 'a', type: 'rect', x: 0, y: 0, w: 10, h: 10, style: { align: 'left', valign: 'evil' } }, { id: 'b', type: 'frame', x: 0, y: 0, w: 10, h: 10 }], edges: [] })).nodes; return d[0].style.align === 'left' && d[0].style.valign === 'middle' && d[1].style.align === 'left' && d[1].style.valign === 'top'; }));
+await T(() => { const t = __d.state.active; t.sel = new Set([t.doc.nodes[2].id]); __d.commands.remove.run(); });
+ok('aligned shape removed', (await doc()).nodes.length === 2);
 const r0 = d.nodes[0];
 await drag(await scr(r0.x + 30, r0.y + 30), await scr(r0.x + 30, r0.y + 130));
 d = await doc();
