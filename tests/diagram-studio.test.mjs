@@ -125,6 +125,32 @@ const after = await T(() => __d.edgePoints(__d.state.active.doc, __d.state.activ
 ok('edge follows moved shape', after.y !== before.y, JSON.stringify([before, after]));
 await T(() => { __d.state.active.doc.nodes[1].y -= 200; });
 
+// ---- 双方向の線 ----
+ok('bidirectional edges do not overlap', await T(() => {
+  const st = { stroke: '#4b5565', dash: false, width: 1.6, route: 'elbow', arrowStart: false, arrowEnd: true };
+  const R = (id, x, y) => ({ id, type: 'rect', x, y, w: 120, h: 60, text: '', style: {} });
+  const E = (id, from, to, route = 'elbow') => ({ id, from, to, text: 'x', data: [], style: { ...st, route } });
+  // 線分どうしが重なる(同一直線上で共有区間がある)か交差するか
+  const touch = (p, q, r, s) => { const d = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x); const d1 = d(p, q, r), d2 = d(p, q, s), d3 = d(r, s, p), d4 = d(r, s, q);
+    if (d1 === 0 && d2 === 0) return Math.max(Math.min(p.x, q.x), Math.min(r.x, s.x)) <= Math.min(Math.max(p.x, q.x), Math.max(r.x, s.x)) && Math.max(Math.min(p.y, q.y), Math.min(r.y, s.y)) <= Math.min(Math.max(p.y, q.y), Math.max(r.y, s.y));
+    return d1 * d2 < 0 && d3 * d4 < 0; };
+  const clash = (a, b) => a.slice(1).some((p, i) => b.slice(1).some((q, j) => touch(a[i], p, b[j], q)));
+  const mid = (pts) => { const L = pts.slice(1).map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y)); let left = L.reduce((x, y) => x + y) * pts.cardAt; for (let i = 0; i < L.length; i++) { if (left <= L[i]) { const t = left / L[i]; return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * t, y: pts[i].y + (pts[i + 1].y - pts[i].y) * t }; } left -= L[i]; } };
+  const res = [];
+  for (const [bx, by] of [[300, 0], [0, 250], [300, 200], [300, -200], [-300, 200]]) for (const route of ['elbow', 'straight']) {
+    const doc = { nodes: [R('a', 0, 0), R('b', bx, by)], edges: [E('e1', 'a', 'b', route), E('e2', 'b', 'a', route)] };
+    const p1 = __d.edgePoints(doc, doc.edges[0]), p2 = __d.edgePoints(doc, doc.edges[1]), m1 = mid(p1), m2 = mid(p2);
+    res.push(!clash(p1, p2) && Math.hypot(m1.x - m2.x, m1.y - m2.y) > 40);
+  }
+  // 1本だけなら、これまでどおり辺の中央から引く
+  const one = { nodes: [R('a', 0, 0), R('b', 300, 0)], edges: [E('e1', 'a', 'b')] }, q = __d.edgePoints(one, one.edges[0]);
+  res.push(q[0].y === 30 && q.cardAt === 0.5);
+  // 同じ向きの3本も互いに重ならない
+  const three = { nodes: [R('a', 0, 0), R('b', 0, 300)], edges: [E('e1', 'a', 'b'), E('e2', 'b', 'a'), E('e3', 'a', 'b')] }, P = three.edges.map((e) => __d.edgePoints(three, e));
+  res.push(!clash(P[0], P[1]) && !clash(P[1], P[2]) && !clash(P[0], P[2]));
+  return res.every(Boolean) || res.join();
+}) === true);
+
 // ---- 線をつなぐ点の押しやすさ ----
 {
   const D = await doc(), A = D.nodes[0], B = D.nodes[1], kk = await T(() => __d.state.active.view.k);

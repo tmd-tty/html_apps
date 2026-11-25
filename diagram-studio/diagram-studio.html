@@ -473,22 +473,43 @@ function sides(a, b, e) {
   return [from, to];
 }
 const horizontal = (s) => s === 'left' || s === 'right';
+/**
+ * 同じ2つの図形をつなぐ線(向きは問わない)が複数あるときの、ずらし量と札の位置。
+ * ずらし量は向きによらない絶対座標で決めるので、逆向きの線とも重ならない
+ */
+function parallelOffset(doc, e, a, b) {
+  const sib = doc.edges.filter((x) => (x.from === e.from && x.to === e.to) || (x.from === e.to && x.to === e.from));
+  if (sib.length < 2) return { ox: 0, oy: 0, cardAt: 0.5 };
+  const i = sib.indexOf(e), k = sib.length, lo = e.from < e.to ? a : b, hi = lo === a ? b : a;
+  const gap = Math.min(16, Math.min(a.w, a.h, b.w, b.h) / k), o = (i - (k - 1) / 2) * gap;
+  // 斜めに離れた図形どうしで折れ線が交差しないよう、縦と横のずらし方向を組み合わせる
+  const cl = center(lo), ch = center(hi), sg = Math.sign((ch.x - cl.x) * (ch.y - cl.y));
+  const f = (i + 1) / (k + 1); // 札は線ごとに位置を変えて、重ならないようにする
+  return { ox: o * (sg ? -sg : 1), oy: o, cardAt: lo === a ? f : 1 - f };
+}
 function edgePoints(doc, e) {
   const a = nodeById(doc, e.from), b = nodeById(doc, e.to);
   if (!a || !b) return null;
-  const [sa, sb] = sides(a, b, e), p1 = anchor(a, sa), p2 = anchor(b, sb);
-  if (e.style.route === 'straight') return [p1, p2];
-  // ほぼ同じ高さ(幅)なら、段差を作らずまっすぐ引く
-  if (horizontal(sa) && horizontal(sb) && Math.abs(p1.y - p2.y) < 8 && p1.y > b.y && p1.y < b.y + b.h) return [p1, { x: p2.x, y: p1.y }];
-  if (!horizontal(sa) && !horizontal(sb) && Math.abs(p1.x - p2.x) < 8 && p1.x > b.x && p1.x < b.x + b.w) return [p1, { x: p1.x, y: p2.y }];
-  if (horizontal(sa) && horizontal(sb)) { const mx = (p1.x + p2.x) / 2; return [p1, { x: mx, y: p1.y }, { x: mx, y: p2.y }, p2]; }
-  if (!horizontal(sa) && !horizontal(sb)) { const my = (p1.y + p2.y) / 2; return [p1, { x: p1.x, y: my }, { x: p2.x, y: my }, p2]; }
-  return horizontal(sa) ? [p1, { x: p2.x, y: p1.y }, p2] : [p1, { x: p1.x, y: p2.y }, p2];
+  const [sa, sb] = sides(a, b, e), { ox, oy, cardAt } = parallelOffset(doc, e, a, b);
+  const shift = (p, side) => (horizontal(side) ? { x: p.x, y: p.y + oy } : { x: p.x + ox, y: p.y });
+  const p1 = shift(anchor(a, sa), sa), p2 = shift(anchor(b, sb), sb);
+  const route = () => {
+    if (e.style.route === 'straight') return [p1, p2];
+    // ほぼ同じ高さ(幅)なら、段差を作らずまっすぐ引く
+    if (horizontal(sa) && horizontal(sb) && Math.abs(p1.y - p2.y) < 8 && p1.y > b.y && p1.y < b.y + b.h) return [p1, { x: p2.x, y: p1.y }];
+    if (!horizontal(sa) && !horizontal(sb) && Math.abs(p1.x - p2.x) < 8 && p1.x > b.x && p1.x < b.x + b.w) return [p1, { x: p1.x, y: p2.y }];
+    if (horizontal(sa) && horizontal(sb)) { const mx = (p1.x + p2.x) / 2 + ox; return [p1, { x: mx, y: p1.y }, { x: mx, y: p2.y }, p2]; }
+    if (!horizontal(sa) && !horizontal(sb)) { const my = (p1.y + p2.y) / 2 + oy; return [p1, { x: p1.x, y: my }, { x: p2.x, y: my }, p2]; }
+    return horizontal(sa) ? [p1, { x: p2.x, y: p1.y }, p2] : [p1, { x: p1.x, y: p2.y }, p2];
+  };
+  const pts = route();
+  pts.cardAt = cardAt; // 札を置く位置(線の長さに対する割合)
+  return pts;
 }
-/** 折れ線の長さの中点 */
-function midpoint(pts) {
+/** 折れ線の長さの中点(frac で割合を変えられる。既定は線ごとの札の位置) */
+function midpoint(pts, frac = pts.cardAt ?? 0.5) {
   const segs = pts.slice(1).map((p, i) => Math.hypot(p.x - pts[i].x, p.y - pts[i].y)), total = segs.reduce((a, b) => a + b, 0);
-  let left = total / 2;
+  let left = total * frac;
   for (let i = 0; i < segs.length; i++) {
     if (left <= segs[i] || i === segs.length - 1) { const t = segs[i] ? left / segs[i] : 0; return { x: pts[i].x + (pts[i + 1].x - pts[i].x) * t, y: pts[i].y + (pts[i + 1].y - pts[i].y) * t, i }; }
     left -= segs[i];
