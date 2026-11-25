@@ -65,6 +65,13 @@ ok('excel icon draws filled badge', await T(() => !!document.querySelector(`#can
 ok('excel icon survives save format', await T(() => __d.parseDiagram(__d.serialize(__d.state.active.doc)).nodes[2].type) === 'excel');
 await page.keyboard.press('Delete');
 ok('excel icon removed', (await doc()).nodes.length === 2);
+// ファンクション: 構成のアイコンとして追加でき、保存形式でも種類が残る
+await page.click('#palette button[data-shape="function"]');
+d = await doc();
+ok('function icon added with name', d.nodes.length === 3 && d.nodes[2].type === 'function' && d.nodes[2].text === 'ファンクション' && d.nodes[2].w === 64, JSON.stringify(d.nodes[2]));
+ok('function icon survives save format', await T(() => __d.parseDiagram(__d.serialize(__d.state.active.doc)).nodes[2].type === 'function'));
+await page.keyboard.press('Delete');
+ok('function icon removed', (await doc()).nodes.length === 2);
 // 吹き出し: しっぽの向きを書式パネルで変えられ、文字は本体の中央に置く
 await page.click('#palette button[data-shape="callout"]');
 d = await doc();
