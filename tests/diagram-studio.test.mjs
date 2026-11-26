@@ -65,6 +65,14 @@ ok('excel icon draws filled badge', await T(() => !!document.querySelector(`#can
 ok('excel icon survives save format', await T(() => __d.parseDiagram(__d.serialize(__d.state.active.doc)).nodes[2].type) === 'excel');
 await page.keyboard.press('Delete');
 ok('excel icon removed', (await doc()).nodes.length === 2);
+// PDF: Excel と同じく、色付きの札を重ねたアイコン
+await page.click('#palette button[data-shape="pdf"]');
+d = await doc();
+ok('pdf icon added with name and red color', d.nodes.length === 3 && d.nodes[2].type === 'pdf' && d.nodes[2].text === 'PDF' && d.nodes[2].style.stroke === '#c4513a', JSON.stringify(d.nodes[2]));
+ok('pdf icon draws filled badge', await T(() => !!document.querySelector(`#canvas [data-node="${__d.state.active.doc.nodes[2].id}"] path[fill="#c4513a"][fill-rule="evenodd"]`)));
+ok('pdf icon survives save format', await T(() => __d.parseDiagram(__d.serialize(__d.state.active.doc)).nodes[2].type === 'pdf'));
+await page.keyboard.press('Delete');
+ok('pdf icon removed', (await doc()).nodes.length === 2);
 // ファンクション: 構成のアイコンとして追加でき、保存形式でも種類が残る
 await page.click('#palette button[data-shape="function"]');
 d = await doc();
