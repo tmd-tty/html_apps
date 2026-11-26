@@ -65,6 +65,14 @@ ok('excel icon draws filled badge', await T(() => !!document.querySelector(`#can
 ok('excel icon survives save format', await T(() => __d.parseDiagram(__d.serialize(__d.state.active.doc)).nodes[2].type) === 'excel');
 await page.keyboard.press('Delete');
 ok('excel icon removed', (await doc()).nodes.length === 2);
+// API: 六角形の中に文字を塗りで描くアイコン
+await page.click('#palette button[data-shape="api"]');
+d = await doc();
+ok('api icon added with name', d.nodes.length === 3 && d.nodes[2].type === 'api' && d.nodes[2].text === 'API', JSON.stringify(d.nodes[2]));
+ok('api icon draws letters', await T(() => !!document.querySelector(`#canvas [data-node="${__d.state.active.doc.nodes[2].id}"] path[fill-rule="evenodd"]`)));
+ok('api icon survives save format', await T(() => __d.parseDiagram(__d.serialize(__d.state.active.doc)).nodes[2].type === 'api'));
+await page.keyboard.press('Delete');
+ok('api icon removed', (await doc()).nodes.length === 2);
 // PDF: Excel と同じく、色付きの札を重ねたアイコン
 await page.click('#palette button[data-shape="pdf"]');
 d = await doc();
