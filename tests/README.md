@@ -37,6 +37,7 @@ node markdown-outline.test.mjs  # 1つだけ実行して詳細を見る
 | `file-protocol.test.mjs` | 5つのアプリを `file://` で開いたときの起動、CSP、起動時の通信 |
 | `windows-shortcuts.test.mjs` | 5つのアプリを Windows として開いたときのショートカット(Ctrl キー、日本語配列の記号キー、IME がオンのとき) |
 | `macro-schedule-core.test.mjs` | Macro Schedule Editor の画面、入力、3階層と折りたたみ、階層の変更と並べ替え、ドラッグ、保存と読み込み、タブ、PowerPoint と Excel の出力 |
+| `macro-schedule-quarter.test.mjs` | Macro Schedule Editor の四半期表示(切り替え、見出し、暦の区切り、矢羽の位置と文字、ドラッグ、設定の保持、PowerPoint と Excel の出力) |
 | `macro-schedule-undo.test.mjs` | Macro Schedule Editor の元に戻す・やり直す、未保存の内容の自動退避 |
 | `macro-schedule-context-menu.test.mjs` | Macro Schedule Editor の右クリックメニュー(子の追加、折りたたみ、複製、削除)とキーボード操作 |
 | `org-chart-basics.test.mjs` | Org Chart Editor の基本操作、保存、不正なファイル、PowerPoint 出力 |

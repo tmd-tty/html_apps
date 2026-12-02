@@ -32,9 +32,9 @@ body{
 button,input,select{font:inherit;color:inherit}
 
 /* ヘッダー */
-header{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
-h1{font-size:15px;margin:0 14px 0 0;white-space:nowrap}
-.btn{height:32px;padding:0 12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);cursor:pointer;white-space:nowrap}
+header{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+h1{font-size:15px;margin:0 8px 0 0;white-space:nowrap}
+.btn{height:32px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--panel);cursor:pointer;white-space:nowrap}
 .btn:hover{background:var(--hover)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
 .btn.primary:hover{filter:brightness(1.08)}
@@ -43,10 +43,10 @@ h1{font-size:15px;margin:0 14px 0 0;white-space:nowrap}
 .btn:disabled{opacity:.4;cursor:default}
 .btn:disabled:hover{background:var(--panel)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-.sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+.sep{width:1px;height:20px;background:var(--line);margin:0 2px}
 .grow{flex:1}
 #statusText{min-width:0;display:flex}
-#status{display:flex;align-items:center;gap:7px;min-height:32px;padding:0 10px;border-radius:6px;color:var(--muted);flex:1 1 0;min-width:60px} /* 長い表示は省略して、ツールバーを1段に保つ */
+#status{display:flex;align-items:center;gap:7px;min-height:32px;padding:0 10px;border-radius:6px;color:var(--muted);flex:1 1 0;min-width:24px} /* 長い表示は省略して、ツールバーを1段に保つ */
 #status b{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #status i{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
 #status.dirty{color:var(--warn)}#status.dirty i{background:var(--warn)}
@@ -167,6 +167,11 @@ tr.added th,tr.added td{animation:added 1.4s ease-out}
 [data-theme="dark"] #toast{color:#2a0603}
 #toast:empty{display:none}
 @media (max-width:640px){:root{--left:190px;--month:64px}.period{display:none}#status b{max-width:150px}}
+/* 四半期表示: 1か月を細くし、縦線は四半期の区切りだけに引く */
+:root[data-unit="quarter"]{--month:24px}
+[data-unit="quarter"] tbody td{background-image:repeating-linear-gradient(to right,transparent 0,transparent calc(var(--month) * 3 - 1px),var(--grid) calc(var(--month) * 3 - 1px),var(--grid) calc(var(--month) * 3))}
+.levels.unit .btn{width:auto;padding:0 8px}
+.levels .btn.on{background:var(--hover);border-color:var(--muted);font-weight:700}
 </style>
 </head>
 <body>
@@ -177,6 +182,7 @@ tr.added th,tr.added td{animation:added 1.4s ease-out}
   <button class="btn primary" id="add" type="button">タスク追加</button>
   <button class="btn" id="addMs" type="button">マイルストーン追加</button>
   <span class="levels" role="group" aria-label="表示する階層">階層<button class="btn" type="button" data-level="1" title="第1階層だけを表示(下の階層は折りたたんで1行にまとめる)">1</button><button class="btn" type="button" data-level="2" title="第2階層まで表示">2</button><button class="btn" type="button" data-level="3" title="すべて展開">3</button></span>
+  <span class="levels unit" role="group" aria-label="列の単位"><button class="btn" type="button" data-unit="month" title="1列を1か月にする">月</button><button class="btn" type="button" data-unit="quarter" title="1列を四半期(4〜6月が1Q)にする">四半期</button></span>
   <i class="sep"></i>
   <button class="btn" id="open" type="button" title="Ctrl / ⌘ + O">開く</button>
   <button class="btn" id="save" type="button" title="Ctrl / ⌘ + S">上書き保存</button>
@@ -184,7 +190,7 @@ tr.added th,tr.added td{animation:added 1.4s ease-out}
   <div id="status" role="status" aria-live="polite"><i></i><span id="statusText"></span></div>
   <button class="btn" id="xlsx" type="button">Excel出力</button>
   <button class="btn" id="pptx" type="button">PowerPoint出力</button>
-  <button class="btn" id="theme" type="button"></button>
+  <button class="btn icon" id="theme" type="button"></button>
 </header>
 <div id="tabs" role="tablist" aria-label="開いているスケジュール"></div>
 <div id="gantt" tabindex="0" aria-label="ガントチャート"></div>
@@ -288,13 +294,22 @@ function positionDate(pos) {
 function setDate(t, date) { t.date = date; t.start = t.end = date.slice(0, 7); }
 const shortDate = (date) => `${+date.slice(5, 7)}/${+date.slice(8)}`;
 
+/* 四半期は年度で数える(4〜6月が1Q)。区切りは 1・4・7・10 月の始まり */
+const quarterly = () => document.documentElement.dataset.unit === 'quarter';
+const isQStart = (i) => (monthOf(i) - 1) % 3 === 0;
+const fiscalQ = (i) => Math.floor(((monthOf(i) + 8) % 12) / 3) + 1;
 function calendarRange() {
   const s = state.tasks.map((t) => toIndex(t.start)), e = state.tasks.map((t) => toIndex(t.end));
   const start = s.length ? Math.min(...s) : nowIndex();
   // マイルストーンは右に名前を描くので、暦の末尾に余白を取る
   const room = state.tasks.filter(isMilestone).map((t) => toIndex(t.date.slice(0, 7)) + MILESTONE_MARGIN);
-  const end = Math.max(start + MIN_MONTHS - 1, ...e, ...room);
-  return { start, count: end - start + 1 };
+  let end = Math.max(start + MIN_MONTHS - 1, ...e, ...room), first = start;
+  if (quarterly()) { // 四半期の区切りから始めて区切りで終え、少なくとも8四半期を見せる
+    first -= (monthOf(first) - 1) % 3;
+    end = Math.max(end, first + 23);
+    end += 2 - (monthOf(end) - 1) % 3;
+  }
+  return { start: first, count: end - first + 1 };
 }
 /* ---------- 階層 ---------- */
 /* タスクは表示順に並べ、level(1〜3)で階層を表す。直前にある1つ浅い項目が親になる。
@@ -366,7 +381,10 @@ function track(start, count, width) {
   const td = el('td');
   td.colSpan = count;
   const today = nowIndex() - start;
-  if (today >= 0 && today < count) { const d = el('div', 'today'); d.style.left = `calc(var(--month) * ${today})`; d.style.width = 'var(--month)'; td.append(d); }
+  if (today >= 0 && today < count) { // 四半期表示では、今日を含む四半期に色を付ける
+    const q = quarterly(), from = q ? today - (monthOf(nowIndex()) - 1) % 3 : today;
+    const d = el('div', 'today'); d.style.left = `calc(var(--month) * ${from})`; d.style.width = `calc(var(--month) * ${q ? 3 : 1})`; td.append(d);
+  }
   for (let i = start + 1; i < start + count; i++) {
     if (monthOf(i) === 4) { const d = el('div', 'fy'); d.style.left = `calc(var(--month) * ${i - start} - 1px)`; td.append(d); }
   }
@@ -385,7 +403,11 @@ function place(node, from, months, start) {
   node.style.left = `calc(var(--month) * ${from - start} + 3px)`;
   node.style.width = `calc(var(--month) * ${months} - 6px)`;
 }
-const barLabel = (s, e) => (e > s ? `${monthOf(s)}月〜${monthOf(e)}月` : '');
+/** 矢羽の中の文字。四半期表示で区切りにそろっているときは「1Q〜2Q」にする */
+function barLabel(s, e) {
+  if (quarterly() && isQStart(s) && isQStart(e + 1)) return e - s >= 3 ? `${fiscalQ(s)}Q〜${fiscalQ(e)}Q` : `${fiscalQ(s)}Q`;
+  return e > s ? `${monthOf(s)}月〜${monthOf(e)}月` : '';
+}
 function actions(items) {
   const box = el('div', 'acts');
   for (const a of items) {
@@ -478,8 +500,16 @@ function render() {
   for (const s of spans(start, count, fiscalYear)) r1.append(headerCell(japaneseFiscal(s.key), s.span, monthOf(s.first) === 4 ? 'fy-start' : ''));
   for (const s of spans(start, count, yearOf)) r2.append(headerCell(`${s.key}年`, s.span));
   const now = nowIndex();
-  for (let i = start; i < start + count; i++) {
-    r3.append(headerCell(`${monthOf(i)}月`, 1, [i === now ? 'now' : '', monthOf(i) === 4 ? 'fy-start' : ''].join(' ').trim()));
+  if (quarterly()) {
+    for (let i = start; i < start + count; i += 3) {
+      const th = headerCell(`${fiscalQ(i)}Q`, 3, [now >= i && now <= i + 2 ? 'now' : '', monthOf(i) === 4 ? 'fy-start' : ''].join(' ').trim());
+      th.title = `${japaneseFiscal(fiscalYear(i))} 第${fiscalQ(i)}四半期(${monthOf(i)}月〜${monthOf(i + 2)}月)`;
+      r3.append(th);
+    }
+  } else {
+    for (let i = start; i < start + count; i++) {
+      r3.append(headerCell(`${monthOf(i)}月`, 1, [i === now ? 'now' : '', monthOf(i) === 4 ? 'fy-start' : ''].join(' ').trim()));
+    }
   }
   thead.append(r1, r2, r3); table.append(thead);
 
@@ -1336,9 +1366,13 @@ function drawSlide(pres, slide, rows, page, pages, title, rowH) {
     cell(name, xOf(sp.first), S.top, sp.span * mw, S.head1, `年度: ${name}`, { bold: true });
   }
   for (const sp of spans(start, count, yearOf)) cell(`${sp.key}年`, xOf(sp.first), S.top + S.head, sp.span * mw, S.head2, `西暦: ${sp.key}年`, { bold: true });
-  for (let i = start; i < start + count; i++) {
-    const label = mw >= 0.32 ? `${monthOf(i)}月` : mw >= 0.17 ? String(monthOf(i)) : '';
-    cell(label, xOf(i), S.top + S.head * 2, mw, S.head3, `月: ${yearOf(i)}年${monthOf(i)}月`, { fontSize: 8 });
+  if (quarterly()) {
+    for (let i = start; i < start + count; i += 3) cell(3 * mw >= 0.22 ? `${fiscalQ(i)}Q` : '', xOf(i), S.top + S.head * 2, 3 * mw, S.head3, `四半期: ${japaneseFiscal(fiscalYear(i))} ${fiscalQ(i)}Q`, { fontSize: 8 });
+  } else {
+    for (let i = start; i < start + count; i++) {
+      const label = mw >= 0.32 ? `${monthOf(i)}月` : mw >= 0.17 ? String(monthOf(i)) : '';
+      cell(label, xOf(i), S.top + S.head * 2, mw, S.head3, `月: ${yearOf(i)}年${monthOf(i)}月`, { fontSize: 8 });
+    }
   }
 
   const y0 = S.top + headH, bodyH = rows.length * rowH;
@@ -1348,7 +1382,7 @@ function drawSlide(pres, slide, rows, page, pages, title, rowH) {
   });
   for (let i = start + 1; i < start + count; i++) {
     const fy = monthOf(i) === 4;
-    if (!fy && mw < 0.17) continue;
+    if (!fy && (quarterly() ? !isQStart(i) || mw * 3 < 0.17 : mw < 0.17)) continue; // 四半期表示では四半期の区切りだけに線を引く
     slide.addShape(shapes.LINE, { x: xOf(i), y: y0, w: 0, h: bodyH, line: { color: fy ? S.fy : S.grid, width: fy ? 0.75 : 0.5 }, objectName: `${fy ? '年度境界' : '月境界'}: ${yearOf(i)}年${monthOf(i)}月` });
   }
   slide.addShape(shapes.LINE, { x: x0, y: y0, w: 0, h: bodyH, line: { color: S.fy, width: 1 }, objectName: 'タスク列の境界' });
@@ -1477,16 +1511,19 @@ function styleBook() {
 }
 /* 図形の座標は、セルへの固定情報を使わないアプリのために入れる。Excel はセルへの固定を優先する */
 const PX_EMU = 9525, PT_EMU = 12700, COL_CHAR_PX = 7;
+/* 四半期表示では月の列を細くし、3列を1つの四半期として見出しを結合する */
+const xlColMonth = () => (quarterly() ? 2.6 : XL.colMonth);
+const xlMonthEmu = () => Math.round(XL.monthEmu * xlColMonth() / XL.colMonth);
 function columnX(col) {
   const lead = (XL.colTask + XL.colPeriod) * COL_CHAR_PX * PX_EMU;
-  return lead + (col - XL.firstCol) * XL.monthEmu;
+  return lead + (col - XL.firstCol) * xlMonthEmu();
 }
 function rowY(row) { return XL.rowHeights.reduce((a, h) => a + h * PT_EMU, 0) + (row - XL.rowHeights.length) * XL.rowEmu; }
 function arrowShape(id, t, fromCol, toCol, row, label) {
   const c = itemColors(t);
   const anchor = (col, off) => `<xdr:col>${col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>${off}</xdr:rowOff>`;
   const text = label ? `<a:r><a:rPr lang="ja-JP" sz="800" b="1"><a:solidFill><a:srgbClr val="${c.text}"/></a:solidFill><a:latin typeface="${XL.font}"/><a:ea typeface="${XL.font}"/></a:rPr><a:t>${xmlText(label)}</a:t></a:r>` : `<a:endParaRPr lang="ja-JP" sz="800"/>`;
-  return `<xdr:twoCellAnchor><xdr:from>${anchor(fromCol, XL.barTop)}</xdr:from><xdr:to>${anchor(toCol, XL.rowEmu - XL.barTop)}</xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlText(`バー: ${t.name}`)}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${columnX(fromCol)}" y="${rowY(row) + XL.barTop}"/><a:ext cx="${(toCol - fromCol) * XL.monthEmu}" cy="${XL.rowEmu - XL.barTop * 2}"/></a:xfrm><a:prstGeom prst="homePlate"><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val="${c.fill}"/></a:solidFill><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>${text}</a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>`;
+  return `<xdr:twoCellAnchor><xdr:from>${anchor(fromCol, XL.barTop)}</xdr:from><xdr:to>${anchor(toCol, XL.rowEmu - XL.barTop)}</xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlText(`バー: ${t.name}`)}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${columnX(fromCol)}" y="${rowY(row) + XL.barTop}"/><a:ext cx="${(toCol - fromCol) * xlMonthEmu()}" cy="${XL.rowEmu - XL.barTop * 2}"/></a:xfrm><a:prstGeom prst="homePlate"><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val="${c.fill}"/></a:solidFill><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>${text}</a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>`;
 }
 function diamondShape(id, t, col, offset, row) {
   const c = itemColors(t), top = Math.round((XL.rowEmu - XL.marker) / 2);
@@ -1499,7 +1536,9 @@ function buildSheet(title, rows, book) {
   const cellXml = (ref, st, v) => (v == null || v === '' ? `<c r="${ref}" s="${st}"/>` : `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${xmlText(v)}</t></is></c>`);
   const lastCol = XL.firstCol + count - 1, month = (i) => XL.firstCol + (i - start);
   const row = (n, height, cells) => rowsXml.push(`<row r="${n}" ht="${height}" customHeight="1">${cells.map(([c, st, v]) => cellXml(`${columnName(c)}${n}`, st, v)).join('')}</row>`);
-  const leftEdge = (i) => (monthOf(i) === 4 && i !== start ? fy : grid);
+  const q = quarterly();
+  const leftEdge = (i) => (monthOf(i) === 4 && i !== start ? fy : q && !isQStart(i) ? undefined : grid);
+  const rightEdge = (i) => (q && !isQStart(i + 1) ? undefined : grid);
 
   row(1, XL.rowHeights[0], [[0, book.xf({ size: 16, bold: true }), title]]);
   const d = new Date();
@@ -1518,7 +1557,11 @@ function buildSheet(title, rows, book) {
   band(3, spans(start, count, fiscalYear).map((s) => ({ ...s, text: japaneseFiscal(s.key) })), S.head1);
   band(4, spans(start, count, yearOf).map((s) => ({ ...s, text: `${s.key}年` })), S.head2);
   const r5 = [[0, corner, ''], [1, corner, '']];
-  for (let i = start; i < start + count; i++) r5.push([month(i), head(S.head3, 9, false), `${monthOf(i)}月`]);
+  for (let i = start; i < start + count; i++) {
+    if (!q) { r5.push([month(i), head(S.head3, 9, false), `${monthOf(i)}月`]); continue; }
+    r5.push([month(i), head(S.head3, 9, false), isQStart(i) ? `${fiscalQ(i)}Q` : '']);
+    if (isQStart(i)) merges.push(`${columnName(month(i))}5:${columnName(month(i) + 2)}5`);
+  }
   row(5, XL.rowHead, r5);
   merges.push('A3:A5', 'B3:B5');
 
@@ -1532,7 +1575,7 @@ function buildSheet(title, rows, book) {
     for (let i = start; i < start + count; i++) {
       const on = opts.band && i >= opts.band[0] && i <= opts.band[1];
       const label = opts.labels && opts.labels.get(i);
-      cells.push([month(i), book.xf({ ...base, fill: on ? XL.summary : fill, left: leftEdge(i), right: grid, size: label ? 8 : 10, color: label ? S.muted : S.ink, align: label && label.left ? 'right' : undefined }), label ? label.text : '']);
+      cells.push([month(i), book.xf({ ...base, fill: on ? XL.summary : fill, left: leftEdge(i), right: rightEdge(i), size: label ? 8 : 10, color: label ? S.muted : S.ink, align: label && label.left ? 'right' : undefined }), label ? label.text : '']);
     }
     row(n, XL.rowData, cells);
     n++;
@@ -1545,7 +1588,7 @@ function buildSheet(title, rows, book) {
     for (const it of r.items) {
       if (isMilestone(it)) {
         const pos = datePosition(it.date) - start, col = Math.floor(pos);
-        const offset = Math.max(0, Math.min(XL.monthEmu - XL.marker, Math.round((pos - col) * XL.monthEmu - XL.marker / 2)));
+        const offset = Math.max(0, Math.min(xlMonthEmu() - XL.marker, Math.round((pos - col) * xlMonthEmu() - XL.marker / 2)));
         const side = milestoneSide(it, r.items);
         if (side !== 'none') labels.set(start + col + (side === 'left' ? -1 : 1), { text: milestoneNote(it), left: side === 'left' });
         shapes.push(diamondShape(id++, it, XL.firstCol + col, offset, rowIdx));
@@ -1555,7 +1598,7 @@ function buildSheet(title, rows, book) {
     }
     addRow(rowMark(r) + t.name, periodText(t), opts);
   }
-  const cols = `<col min="1" max="1" width="${XL.colTask}" customWidth="1"/><col min="2" max="2" width="${XL.colPeriod}" customWidth="1"/><col min="3" max="${lastCol + 1}" width="${XL.colMonth}" customWidth="1"/>`;
+  const cols = `<col min="1" max="1" width="${XL.colTask}" customWidth="1"/><col min="2" max="2" width="${XL.colPeriod}" customWidth="1"/><col min="3" max="${lastCol + 1}" width="${xlColMonth()}" customWidth="1"/>`;
   const sheet = `${XML_HEAD}<worksheet xmlns="${NS_MAIN}" xmlns:r="${NS_REL}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${columnName(lastCol)}${n - 1}"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane xSplit="2" ySplit="5" topLeftCell="C6" activePane="bottomRight" state="frozen"/><selection pane="bottomRight" activeCell="C6" sqref="C6"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${cols}</cols><sheetData>${rowsXml.join('')}</sheetData><mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>${shapes.length ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
   const drawing = `${XML_HEAD}<xdr:wsDr xmlns:xdr="${NS_DRAW}" xmlns:a="${NS_A}">${shapes.join('')}</xdr:wsDr>`;
   return { sheet, drawing, hasShapes: shapes.length > 0 };
@@ -1620,9 +1663,15 @@ function flashExported(text) {
 }
 
 /* ---------- テーマ ---------- */
+function setUnit(u) {
+  document.documentElement.dataset.unit = u;
+  document.querySelectorAll('[data-unit]').forEach((b) => { if (b.tagName === 'BUTTON') { b.classList.toggle('on', b.dataset.unit === u); b.setAttribute('aria-pressed', String(b.dataset.unit === u)); } });
+  store.set('unit', u);
+}
 function setTheme(t) {
   document.documentElement.dataset.theme = t;
-  $('#theme').textContent = t === 'dark' ? 'ライトモード' : 'ダークモード';
+  const next = t === 'dark' ? 'ライトモードにする' : 'ダークモードにする';
+  $('#theme').textContent = t === 'dark' ? '☀' : '☾'; $('#theme').title = next; $('#theme').setAttribute('aria-label', next);
   store.set('theme', t);
 }
 
@@ -1662,6 +1711,8 @@ document.addEventListener('keydown', (e) => {
 });
 window.addEventListener('beforeunload', (e) => { if (state.docs.some((d) => field(d, 'dirty'))) { e.preventDefault(); e.returnValue = ''; } });
 setTheme(store.get('theme') === 'light' ? 'light' : 'dark');
+setUnit(store.get('unit') === 'quarter' ? 'quarter' : 'month');
+document.querySelectorAll('button[data-unit]').forEach((b) => { b.onclick = () => { setUnit(b.dataset.unit); render(); }; });
 buildSwatches();
 initDrag();
 initContextMenu();
