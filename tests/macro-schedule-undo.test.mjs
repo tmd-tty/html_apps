@@ -23,6 +23,7 @@ const per=()=>page.textContent('tbody tr:has(.name:text-is("A")) .period');ok('d
 await page.click('tbody tr:has(.name:text-is("B")) .bar',{button:'right'});await page.click('#ctx button:has-text("削除")');await page.click('#askYes');await page.waitForTimeout(80);ok('deleted',!(await names()).includes(' B'));await page.keyboard.press(MOD+'+z');ok('undo delete',(await names()).includes(' B'),await names());
 await page.click('tbody tr:has(.name:text-is("A")) .bar',{button:'right'});await page.click('#ctx button:has-text("複製")');ok('dup',(await names()).includes('A のコピー'));await page.keyboard.press(MOD+'+z');ok('undo dup',!(await names()).includes('のコピー'));
 await page.hover('tbody tr:has(.name:text-is("A"))');await page.click('tbody tr:has(.name:text-is("A")) .act:text-is("▼")');ok('moved',(await names()).startsWith('G B A'),await names());await page.keyboard.press(MOD+'+z');ok('undo move',(await names()).startsWith('G A B'),await names());
+await page.click('tbody tr:has(.name:text-is("G")) .tg');ok('collapse is an undoable change',!(await names()).includes(' A')&&await dirty());await page.keyboard.press(MOD+'+z');ok('undo collapse',(await names()).startsWith('G A B'),await names());
 // redo cleared by new change
 await page.keyboard.press(MOD+'+z');await page.keyboard.press(MOD+'+z');const n1=await names();ok('multi undo',!n1.includes(' C'),n1);await add('D');ok('redo cleared after new edit',await btn('redo'));
 // tabs keep own history

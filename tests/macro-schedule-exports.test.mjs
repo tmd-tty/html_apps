@@ -1,4 +1,4 @@
-// Macro Schedule Editor の出力の中身: PowerPoint のスライド分割、長期間、色、はみ出し。Excel のセル固定位置、結合セル、色
+// Macro Schedule Editor の出力の中身: 階層ごとの見え方、PowerPoint のスライド分割、長期間、色、はみ出し。Excel のシート、セル固定位置、結合セル、色
 import { chromium } from 'playwright-core';
 import { appPath, outDir, unzipFile, badXml } from './helpers.mjs';
 
@@ -13,9 +13,9 @@ page.on('pageerror', (e) => errs.push(e.message));
 let pass = 0, fail = 0;
 const ok = (n, c, x = '') => { if (c) { pass++; console.log('ok  ', n); } else { fail++; console.log('FAIL', n, x); } };
 
-const T = (g, n, s, e, extra = {}) => ({ group: g, name: n, start: s, end: e, highlight: false, ...extra });
-const M = (g, n, d, extra = {}) => ({ type: 'milestone', group: g, name: n, date: d, highlight: false, ...extra });
-const open = async (name, tasks) => { await page.setInputFiles('#fileInput', { name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ version: 2, tasks })) }); await page.waitForFunction((n) => document.getElementById('status').textContent.includes(n), name); };
+const T = (lv, n, s, e, extra = {}) => ({ level: lv, name: n, start: s, end: e, highlight: false, ...extra });
+const M = (lv, n, d, extra = {}) => ({ type: 'milestone', level: lv, name: n, date: d, highlight: false, ...extra });
+const open = async (name, tasks) => { await page.setInputFiles('#fileInput', { name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ version: 3, tasks })) }); await page.waitForFunction((n) => document.getElementById('status').textContent.includes(n), name); };
 const dl = async (btn, f) => { const [d] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click(btn)]); await d.saveAs(`${OUT}/${f}`); return unzipFile(`${OUT}/${f}`); };
 const slides = (z) => Object.keys(z).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => parseInt(a.match(/\d+/)) - parseInt(b.match(/\d+/)));
 /** 名前付きの図形ごとに、位置と色を取り出す(グループの外枠は除く) */
@@ -31,19 +31,26 @@ await page.waitForSelector('table');
 
 // ---- PowerPoint: 色と分割 ----
 const sample = [
-  T('企画', '青いバー', '2026-04', '2026-06', { color: 'blue' }),
-  T('企画', '強調バー', '2026-05', '2026-08', { highlight: true }),
-  M('企画', '緑の節目', '2026-07-15', { color: 'green' }),
-  ...Array.from({ length: 26 }, (_, i) => T('開発', `作業${i + 1}`, '2026-04', '2026-09')),
+  T(1, '企画', '2026-04', '2026-08'),
+  T(2, '青いバー', '2026-04', '2026-06', { color: 'blue' }),
+  T(2, '強調バー', '2026-05', '2026-08', { highlight: true }),
+  M(2, '緑の節目', '2026-07-15', { color: 'green' }),
+  ...Array.from({ length: 18 }, (_, i) => T(1, `単独${i + 1}`, '2026-04', '2026-05')),
+  T(1, '開発', '2026-04', '2026-09'),
+  ...Array.from({ length: 8 }, (_, i) => T(2, `作業${i + 1}`, '2026-04', '2026-09')),
 ];
 await open('many.json', sample);
 const p = await dl('#pptx', 'many.pptx');
 ok('pptx xml valid', (await badXml(page, p)).length === 0);
 const [w, h] = (p['ppt/presentation.xml'].match(/<p:sldSz cx="(\d+)" cy="(\d+)"/) || []).slice(1).map(Number);
 const list = slides(p);
-ok('31 rows split into 2 slides', list.length === 2, String(list.length));
-ok('page numbers', p[list[0]].includes('1 / 2') && p[list[1]].includes('2 / 2'));
-ok('group header not orphaned at slide end', !/<a:t>開発 \(26件\)<\/a:t>[\s\S]*$/.test(p[list[0]].split('タスク名:').pop() || ''));
+// 第1階層: 20 行で1枚。第2階層: 31 行で2枚
+ok('level 1 view in 1 slide, level 2 view split into 2', list.length === 3, String(list.length));
+ok('slide titles name the level', p[list[0]].includes('many(第1階層)') && p[list[1]].includes('many(第2階層)') && p[list[2]].includes('many(第2階層)'));
+ok('page numbers per view', !p[list[0]].includes(' / ') && p[list[1]].includes('1 / 2') && p[list[2]].includes('2 / 2'));
+const lastRow = (xml) => [...xml.matchAll(/name="タスク名: ([^"]+)"/g)].map((m) => m[1]).pop();
+ok('open parent not orphaned at slide end', lastRow(p[list[1]]) !== '開発', lastRow(p[list[1]]));
+ok('level 1 view: closed parent row holds child bars', p[list[0]].includes('name="バー: 青いバー"') && !p[list[0]].includes('name="タスク名: 青いバー"'));
 const all = list.flatMap((n) => shapes(p[n]));
 ok('every shape fits on the slide', outside(all, w, h).length === 0, outside(all, w, h).join());
 const byName = (n) => all.find((s) => s.name === n);
@@ -53,19 +60,26 @@ ok('custom color on milestone', byName('マイルストーン: 緑の節目')?.f
 ok('every slide is one group', list.every((n) => (p[n].match(/name="スケジュール全体"/g) || []).length === 1));
 
 // ---- PowerPoint: 長期間 ----
-await open('long.json', [T('', '長期', '2019-04', '2031-03'), M('', '終端', '2031-03-31')]);
+await open('long.json', [T(1, '長期', '2019-04', '2031-03'), M(1, '終端', '2031-03-31')]);
 const pl = await dl('#pptx', 'long.pptx');
 const sl = shapes(pl[slides(pl)[0]]);
 // マイルストーンの名前を出す余白として、暦の末尾に2か月を足すので 144 + 2
 ok('long range: month headers incl. margin', sl.filter((s) => s.name.startsWith('月: ')).length === 146);
 ok('long range fits on the slide', outside(sl, w, h).length === 0, outside(sl, w, h).join());
 ok('long range: era boundary 令和元年度', pl[slides(pl)[0]].includes('令和元年度'));
+ok('single level: one view, plain title', slides(pl).length === 1 && pl[slides(pl)[0]].includes('<a:t>long</a:t>'));
 
 // ---- Excel ----
-await open('cells.json', [T('企画', '要件定義', '2026-04', '2026-06', { color: 'blue' }), T('企画', '予算', '2026-05', '2026-08', { highlight: true }), M('企画', '承認', '2026-06-30'), T('', '全体', '2026-04', '2027-03')]);
+await open('cells.json', [T(1, '企画', '2026-04', '2026-08'), T(2, '要件定義', '2026-04', '2026-06', { color: 'blue' }), T(2, '予算', '2026-05', '2026-08', { highlight: true }), M(2, '承認', '2026-06-30'), T(1, '全体', '2026-04', '2027-03')]);
 const x = await dl('#xlsx', 'cells.xlsx');
 ok('xlsx xml valid', (await badXml(page, x)).length === 0);
-const sheet = x['xl/worksheets/sheet1.xml'], draw = x['xl/drawings/drawing1.xml'];
+ok('two sheets for two levels', /<sheet name="第1階層" sheetId="1" r:id="rId1"\/><sheet name="第2階層" sheetId="2" r:id="rId2"\/>/.test(x['xl/workbook.xml']) && x['[Content_Types].xml'].includes('/xl/worksheets/sheet2.xml') && x['xl/_rels/workbook.xml.rels'].includes('Target="styles.xml"'));
+// 第1階層のシート: 企画の行に子の矢羽と◆を並べる
+const d1 = x['xl/drawings/drawing1.xml'], s1 = x['xl/worksheets/sheet1.xml'];
+const a1 = (name) => { const a = d1.split(/<xdr:(?:two|one)CellAnchor>/).find((s) => s.includes(`name="${name}"`)) || ''; return [...a.matchAll(/<xdr:row>(\d+)<\/xdr:row>/g)].map((m) => +m[1]).join(); };
+ok('level 1 sheet: children in the parent row with names', a1('バー: 要件定義') === '5,5' && a1('バー: 予算') === '5,5' && a1('マイルストーン: 承認') === '5' && /<a:t>要件定義<\/a:t>/.test(d1), a1('バー: 要件定義'));
+ok('level 1 sheet rows', s1.includes('>企画<') && s1.includes('>全体<') && !s1.includes('★ 予算'));
+const sheet = x['xl/worksheets/sheet2.xml'], draw = x['xl/drawings/drawing2.xml'];
 const anchor = (name) => { const a = draw.split(/<xdr:(?:two|one)CellAnchor>/).find((s) => s.includes(`name="${name}"`)) || ''; return { cols: [...a.matchAll(/<xdr:col>(\d+)<\/xdr:col>/g)].map((m) => +m[1]), rows: [...a.matchAll(/<xdr:row>(\d+)<\/xdr:row>/g)].map((m) => +m[1]), fill: (a.match(/srgbClr val="(\w+)"/) || [])[1] }; };
 const req = anchor('バー: 要件定義');
 ok('bar anchored from start month to end month', req.cols.join() === '2,5', JSON.stringify(req));
@@ -76,7 +90,11 @@ ok('fiscal year merged cells', /<mergeCell ref="C3:N3"\/>/.test(sheet), (sheet.m
 ok('header and task column frozen', /<pane xSplit="2" ySplit="5" topLeftCell="C6"/.test(sheet));
 ok('milestone name in the next cell', /<c r="F9"[^>]*t="inlineStr"><is><t xml:space="preserve">6\/30 承認<\/t>/.test(sheet));
 ok('highlight star in task cell', sheet.includes('★ 予算'));
-ok('print setup: A4 landscape, fit width, repeat headers', /paperSize="9" orientation="landscape" fitToWidth="1"/.test(sheet) && x['xl/workbook.xml'].includes('$3:$5'));
+ok('print setup: A4 landscape, fit width, repeat headers on every sheet', /paperSize="9" orientation="landscape" fitToWidth="1"/.test(sheet) && x['xl/workbook.xml'].includes(`localSheetId="1">'第2階層'!$3:$5`));
+ok('open parent shown as a band of cells, bold with indent for children', sheet.includes('企画') && (sheet.match(/<c r="[C-N]6" s="(\d+)"/g) || []).length > 0);
+await open('flat.json', [T(1, 'A', '2026-04', '2026-05')]);
+const xf = await dl('#xlsx', 'flat.xlsx');
+ok('single level: one sheet named スケジュール', /<sheets><sheet name="スケジュール" sheetId="1"/.test(xf['xl/workbook.xml']) && !xf['xl/worksheets/sheet2.xml']);
 
 console.log('errors', errs);
 console.log(`\n${pass} passed, ${fail} failed`);

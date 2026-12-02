@@ -46,7 +46,7 @@ h1{font-size:15px;margin:0 14px 0 0;white-space:nowrap}
 .sep{width:1px;height:20px;background:var(--line);margin:0 4px}
 .grow{flex:1}
 #statusText{min-width:0;display:flex}
-#status{display:flex;align-items:center;gap:7px;min-height:32px;padding:0 10px;border-radius:6px;color:var(--muted);flex:1 1 0;min-width:120px} /* 長い表示は省略して、ツールバーを1段に保つ */
+#status{display:flex;align-items:center;gap:7px;min-height:32px;padding:0 10px;border-radius:6px;color:var(--muted);flex:1 1 0;min-width:60px} /* 長い表示は省略して、ツールバーを1段に保つ */
 #status b{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #status i{width:9px;height:9px;border-radius:50%;background:var(--muted);flex:none}
 #status.dirty{color:var(--warn)}#status.dirty i{background:var(--warn)}
@@ -81,23 +81,25 @@ thead th.fy-start{border-left:1px solid var(--fy-line)}
 tbody th{position:sticky;left:0;z-index:2;padding:0;font-weight:400;text-align:left;background:var(--panel);border-right:2px solid var(--fy-line);border-bottom:1px solid var(--grid)}
 tbody td{position:relative;padding:0;height:var(--row);border-bottom:1px solid var(--grid);overflow:hidden;
   background-image:repeating-linear-gradient(to right,transparent 0,transparent calc(var(--month) - 1px),var(--grid) calc(var(--month) - 1px),var(--grid) var(--month))}
-tr.group th,tr.group td{background-color:var(--group)}
-tr.group th{font-weight:700}
-tr.group .name{flex:0 1 auto;font-weight:700}
-tr.group .count{color:var(--muted);font-weight:400;white-space:nowrap}
+tr.top th,tr.top td{background-color:var(--group)}
+tr.parent .name{font-weight:700}
 tbody th[draggable]{cursor:grab}
 tr.dragging{opacity:.45}
 tr.drop-before th,tr.drop-before td{box-shadow:inset 0 2px 0 var(--accent)}
 tr.drop-after th,tr.drop-after td{box-shadow:inset 0 -2px 0 var(--accent)}
+tr.drop-in th,tr.drop-in td{box-shadow:inset 0 -2px 0 var(--accent);background-color:var(--now)}
 .cell{display:flex;align-items:center;gap:6px;height:calc(var(--row) - 1px);padding:0 10px 0 14px}
-.cell.in{padding-left:32px}
+.cell{padding-left:calc(6px + (var(--lv, 1) - 1) * 20px)}
+.tg,.tg-sp{width:20px;flex:none}
+.tg{height:24px;padding:0;border:0;border-radius:4px;background:none;color:var(--muted);cursor:pointer;font-size:10px;line-height:1}
+.tg:hover{background:var(--hover);color:var(--text)}
 .name{flex:1;min-width:0;border:0;background:none;padding:2px 0;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .name:hover{text-decoration:underline}
 tr.hi .name{font-weight:700}
 tr.hi .name::before{content:"★ ";color:var(--mark,var(--bar-hi))}
 .period{color:var(--muted);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .acts{position:absolute;right:4px;top:6px;display:flex;gap:1px;padding-left:8px;background:var(--panel);opacity:0}
-tr.group .acts{background:var(--group)}
+tr.top .acts{background:var(--group)}
 tr:hover .acts,.acts:focus-within{opacity:1}
 tr:hover .period,.cell:has(.acts:focus-within) .period{visibility:hidden}
 .act{width:24px;height:24px;flex:none;padding:0;border:0;border-radius:4px;background:none;color:var(--muted);cursor:pointer}
@@ -120,6 +122,7 @@ tr:hover .period,.cell:has(.acts:focus-within) .period{visibility:hidden}
 .ms-label{position:absolute;top:0;line-height:calc(var(--row) - 1px);font-size:11px;white-space:nowrap;color:var(--muted);pointer-events:none}
 tr.ms-row .name::before{content:"◆ ";color:var(--mark,var(--ms))}
 tr.ms-row.hi .name::before{color:var(--mark,var(--bar-hi))}
+.bar.sum{box-shadow:inset 0 -3px 0 rgba(0,0,0,.18)}
 .summary{position:absolute;top:calc(50% - 2px);height:4px;border-radius:2px;background:var(--summary)}
 .empty{padding:34px 20px;text-align:left;color:var(--muted)}
 .empty .btn{margin-top:10px}
@@ -145,6 +148,9 @@ dialog h2{font-size:15px;margin:0;padding:15px 18px 6px}
 label.check{display:flex;align-items:center;gap:8px;color:var(--text);font-size:13px}
 label.check input{width:16px;height:16px;margin:0;accent-color:var(--bar-hi)}
 .error{min-height:20px;margin:0;padding:2px 18px 0;color:var(--danger);font-size:12px}
+.note{margin:0;color:var(--muted);font-size:12px}
+.levels{display:flex;align-items:center;gap:3px;margin-left:6px;color:var(--muted);font-size:12px}
+.levels .btn{width:26px;padding:0}
 .msg{margin:0;padding:6px 18px 4px;overflow-wrap:anywhere}
 .foot{display:flex;gap:8px;padding:10px 18px 15px}
 /* 右クリックメニュー */
@@ -170,6 +176,7 @@ tr.added th,tr.added td{animation:added 1.4s ease-out}
   <button class="btn icon" id="redo" type="button" title="やり直す(Ctrl / ⌘ + Shift + Z)" aria-label="やり直す" disabled>↷</button>
   <button class="btn primary" id="add" type="button">タスク追加</button>
   <button class="btn" id="addMs" type="button">マイルストーン追加</button>
+  <span class="levels" role="group" aria-label="表示する階層">階層<button class="btn" type="button" data-level="1" title="第1階層だけを表示(下の階層は折りたたんで1行にまとめる)">1</button><button class="btn" type="button" data-level="2" title="第2階層まで表示">2</button><button class="btn" type="button" data-level="3" title="すべて展開">3</button></span>
   <i class="sep"></i>
   <button class="btn" id="open" type="button" title="Ctrl / ⌘ + O">開く</button>
   <button class="btn" id="save" type="button" title="Ctrl / ⌘ + S">上書き保存</button>
@@ -191,10 +198,9 @@ tr.added th,tr.added td{animation:added 1.4s ease-out}
       <label class="check"><input id="kTask" type="radio" name="kind">タスク</label>
       <label class="check"><input id="kMs" type="radio" name="kind">マイルストーン</label>
     </div>
-    <label>グループ<select id="fGroup"></select></label>
-    <label id="fNewWrap" hidden>新しいグループ名<input id="fNew" type="text" maxlength="100"></label>
+    <label>親タスク<select id="fParent"></select></label>
     <label><span id="fNameLabel"></span><input id="fName" type="text" maxlength="200"></label>
-    <label id="fRowWrap">配置する行<select id="fRow"></select></label>
+    <p class="note" id="fAuto" hidden>子タスクがあるため、期間は子タスクから自動で決まります。</p>
     <label id="fDateWrap">日付<input id="fDate" type="date" min="1927-01-01" max="2199-12-31"></label>
     <div class="two" id="fMonths">
       <label>開始月<input id="fStart" type="month" min="1927-01" max="2199-12" placeholder="2026-04"></label>
@@ -212,13 +218,6 @@ tr.added th,tr.added td{animation:added 1.4s ease-out}
   </div>
 </dialog>
 
-<dialog id="groupDlg" aria-labelledby="groupTitle">
-  <h2 id="groupTitle"></h2>
-  <div class="fields"><label><span id="gLabel"></span><input id="gName" type="text" maxlength="100"></label></div>
-  <p class="error" id="gError"></p>
-  <div class="foot"><span class="grow"></span><button class="btn" id="gCancel" type="button">キャンセル</button><button class="btn primary" id="gOk" type="button">変更</button></div>
-</dialog>
-
 <dialog id="askDlg" aria-labelledby="askTitle">
   <h2 id="askTitle"></h2>
   <p class="msg" id="askMsg"></p>
@@ -231,7 +230,7 @@ tr.added th,tr.added td{animation:added 1.4s ease-out}
 
 const $ = (s) => document.querySelector(s);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const MIN_MONTHS = 15, MILESTONE_MARGIN = 2, YEAR_MIN = 1927, YEAR_MAX = 2199, APP = 'Macro Schedule Editor', VERSION = 2;
+const MIN_MONTHS = 15, MILESTONE_MARGIN = 2, YEAR_MIN = 1927, YEAR_MAX = 2199, APP = 'Macro Schedule Editor', VERSION = 3;
 const hasFsApi = 'showSaveFilePicker' in window;
 const store = {
   get(k) { try { return localStorage.getItem('mse.' + k); } catch { return null; } },
@@ -239,10 +238,10 @@ const store = {
   remove(k) { try { localStorage.removeItem('mse.' + k); } catch { /* 保存できなくても動作は続ける */ } },
 };
 
-/* state.tasks の順序がそのまま表示順になる。マイルストーンは type と date を持ち、start / end は日付の月。
-   同じグループで row が同じ項目は1つの行に並ぶ */
-const state = { docs: [], doc: null, label: '', tasks: [], handle: null, fileName: null, mtime: null, dirty: false, editing: null, lastGroup: '', renaming: null, drag: null, barDrag: null };
-const rowOf = new WeakMap(); // 行要素 → { task } または { group }
+/* state.tasks の順序がそのまま表示順になる。各項目は level(1〜3)で階層を持ち、直前の1つ浅い項目が親になる。
+   マイルストーンは type と date を持ち、start / end は日付の月。collapsed は折りたたんでいる親 */
+const state = { docs: [], doc: null, label: '', tasks: [], handle: null, fileName: null, mtime: null, dirty: false, editing: null, lastParent: null, drag: null, barDrag: null };
+const rowOf = new WeakMap(); // 行要素 → { task }
 const itemOf = new WeakMap(); // バーや◆の要素 → 項目
 
 /* ---------- 年月 ---------- */
@@ -297,32 +296,46 @@ function calendarRange() {
   const end = Math.max(start + MIN_MONTHS - 1, ...e, ...room);
   return { start, count: end - start + 1 };
 }
-function groupNames() {
-  const out = [];
-  for (const t of state.tasks) if (t.group && !out.includes(t.group)) out.push(t.group);
-  return out;
+/* ---------- 階層 ---------- */
+/* タスクは表示順に並べ、level(1〜3)で階層を表す。直前にある1つ浅い項目が親になる。
+   子を持つ項目の期間は、子の期間から自動で決まる(normalize で更新する) */
+const LEVEL_MAX = 3;
+const indexOf = (t) => state.tasks.indexOf(t);
+/** i 番目の項目とその子孫が並ぶ範囲の終わり(次の項目の位置) */
+function subtreeEnd(i, list = state.tasks) {
+  const lv = list[i].level;
+  let j = i + 1;
+  while (j < list.length && list[j].level > lv) j++;
+  return j;
 }
-
-/* ---------- 描画 ---------- */
-/** グループ内の項目を行にまとめる。row を持たない項目はそれだけで1行になる */
-function rowEntries(group) {
-  const out = [], byRow = new Map();
-  for (const t of state.tasks.filter((x) => x.group === group)) {
-    if (t.row && byRow.has(t.row)) { byRow.get(t.row).items.push(t); continue; }
-    const e = { row: t.row || '', items: [t] };
-    if (t.row) byRow.set(t.row, e);
-    out.push(e);
+const subtree = (t) => { const i = indexOf(t); return state.tasks.slice(i, subtreeEnd(i)); };
+const hasChildren = (t) => { const n = state.tasks[indexOf(t) + 1]; return !!n && n.level > t.level; };
+function childrenOf(t) { const i = indexOf(t); return state.tasks.slice(i + 1, subtreeEnd(i)).filter((x) => x.level === t.level + 1); }
+function parentOf(t) { for (let i = indexOf(t) - 1; i >= 0; i--) if (state.tasks[i].level < t.level) return state.tasks[i]; return null; }
+/** 子孫を含めた深さ。子がなければ 0 */
+const heightOf = (t) => Math.max(0, ...subtree(t).map((x) => x.level - t.level));
+function prevSibling(t) {
+  for (let i = indexOf(t) - 1; i >= 0; i--) { const x = state.tasks[i]; if (x.level < t.level) return null; if (x.level === t.level) return x; }
+  return null;
+}
+function nextSibling(t) { const x = state.tasks[subtreeEnd(indexOf(t))]; return x && x.level === t.level ? x : null; }
+const canHaveChild = (t) => !isMilestone(t) && t.level < LEVEL_MAX;
+const maxLevel = () => Math.max(1, ...state.tasks.map((t) => t.level));
+/**
+ * 表示する行に展開する。closed(t) が真の親は折りたたみ、直下の子を1行に並べる。
+ * kind は leaf(子のない項目)、open(展開した親)、closed(折りたたんだ親)
+ */
+function visibleRows(closed) {
+  const ts = state.tasks, out = [];
+  for (let i = 0; i < ts.length;) {
+    const t = ts[i], end = subtreeEnd(i);
+    if (end === i + 1) { out.push({ t, kind: 'leaf', items: [t] }); i++; } else if (closed(t)) { out.push({ t, kind: 'closed', items: ts.slice(i + 1, end).filter((x) => x.level === t.level + 1) }); i = end; } else { out.push({ t, kind: 'open', items: [] }); i++; }
   }
   return out;
 }
-const isShared = (e) => e.items.length > 1;
-const entryName = (e) => (isShared(e) ? e.row : e.items[0].name);
-const rowMates = (t) => (t.row ? state.tasks.filter((x) => x.group === t.group && x.row === t.row) : [t]);
-const entryPeriod = (e) => {
-  if (!isShared(e)) return periodText(e.items[0]);
-  const a = e.items.map((t) => t.start).sort()[0], b = e.items.map((t) => t.end).sort().pop();
-  return periodText({ start: a, end: b });
-};
+const screenClosed = (t) => !!t.collapsed;
+
+/* ---------- 描画 ---------- */
 const milestoneNote = (t) => `${shortDate(t.date)} ${t.name}`;
 /** ◆の名前を置く側を決める。同じ行の矢羽に重なるなら反対側へ、どちらも塞がっていれば出さない */
 function milestoneSide(t, rowItems) {
@@ -333,8 +346,8 @@ function milestoneSide(t, rowItems) {
   if (free(pos + gap, pos + gap + span)) return 'right';
   return free(pos - gap - span, pos - gap) ? 'left' : 'none';
 }
-/** 矢羽の中の文字。1行に複数並ぶときは、どの項目かが分かるよう名前を出す */
-const barCaption = (t, shared) => (shared ? t.name : barLabel(toIndex(t.start), toIndex(t.end)));
+/** 矢羽の中の文字。折りたたんだ行では、どの子かが分かるよう名前を出す */
+const barCaption = (t, named) => (named ? t.name : barLabel(toIndex(t.start), toIndex(t.end)));
 function headerCell(text, span, cls) {
   const th = el('th', cls);
   th.colSpan = span; th.title = text; th.scope = 'col';
@@ -384,11 +397,12 @@ function actions(items) {
 }
 /** ドラッグを離した直後のクリックは編集として扱わない */
 const justDragged = () => (state.barDrag && state.barDrag.moved) || (state.dragEndedAt != null && performance.now() - state.dragEndedAt < 300);
-function appendItem(td, t, shared, start, rowItems) {
+function appendItem(td, t, named, start, rowItems) {
   const custom = t.color && COLORS[t.color][1];
   const paint = (node) => { if (custom) { node.style.background = `#${custom}`; node.style.color = `#${textOn(custom)}`; } };
   const open = () => { if (!justDragged()) openTask(t); };
-  const tip = `${t.name}: ${periodText(t)}`, aria = `${t.name} ${periodText(t)} を編集`;
+  const kids = !isMilestone(t) && hasChildren(t) ? childrenOf(t).length : 0;
+  const tip = `${t.name}: ${periodText(t)}${kids ? `(子タスク ${kids} 件)` : ''}`, aria = `${t.name} ${periodText(t)} を編集`;
   if (isMilestone(t)) {
     const mark = el('button', 'ms' + (t.highlight ? ' hi' : ''));
     mark.type = 'button'; mark.title = tip; mark.setAttribute('aria-label', aria); mark.onclick = open;
@@ -400,54 +414,52 @@ function appendItem(td, t, shared, start, rowItems) {
     return;
   }
   const s = toIndex(t.start), months = toIndex(t.end) - s + 1;
-  const bar = el('button', 'bar' + (t.highlight ? ' hi' : ''), barCaption(t, shared));
+  const bar = el('button', 'bar' + (t.highlight ? ' hi' : '') + (kids ? ' sum' : ''), barCaption(t, named));
   bar.type = 'button'; bar.title = tip; bar.setAttribute('aria-label', aria); bar.onclick = open;
   itemOf.set(bar, t);
   place(bar, s, months, start);
   paint(bar);
   td.append(bar);
 }
-function taskRow(entry, indented, start, count) {
-  const t = entry.items[0], shared = isShared(entry), label = entryName(entry);
-  const tr = el('tr', shared ? 'shared' : [t.highlight ? 'hi' : '', isMilestone(t) ? 'ms-row' : ''].join(' ').trim());
+function taskRow(r, start, count) {
+  const t = r.t, parent = r.kind !== 'leaf';
+  const cls = [`lv${t.level}`];
+  if (parent) cls.push('parent', r.kind);
+  if (parent && t.level === 1) cls.push('top');
+  if (t.highlight) cls.push('hi');
+  if (!parent && isMilestone(t)) cls.push('ms-row');
+  const tr = el('tr', cls.join(' '));
   rowOf.set(tr, { task: t });
-  const custom = !shared && t.color && COLORS[t.color][1];
+  const custom = t.color && COLORS[t.color][1];
   if (custom) tr.style.setProperty('--mark', `#${custom}`);
   const th = el('th'); th.scope = 'row'; th.draggable = true;
-  const peers = rowEntries(t.group), at = peers.findIndex((e) => e.items.includes(t));
-  const cell = el('div', 'cell' + (indented ? ' in' : ''));
-  const name = el('button', 'name', label); name.type = 'button'; name.title = `${label}(クリックで${shared ? '行の名前を変更' : '編集'})`;
-  name.onclick = () => (shared ? openRow(entry) : openTask(t));
-  const buttons = [
-    { text: '▲', label: `${label} を上へ移動`, disabled: at === 0, run: () => mutate(() => moveTaskBeside(t, peers[at - 1].items[0], false)) },
-    { text: '▼', label: `${label} を下へ移動`, disabled: at === peers.length - 1, run: () => mutate(() => moveTaskBeside(t, peers[at + 1].items[0], true)) },
-  ];
-  if (!shared) buttons.push({ text: '×', cls: 'del', label: `${label} を削除`, run: () => removeTask(t) });
-  cell.append(name, el('span', 'period', entryPeriod(entry)), actions(buttons));
-  th.append(cell); tr.append(th);
-
-  const td = track(start, count);
-  for (const it of entry.items.filter((x) => !isMilestone(x))) appendItem(td, it, shared, start, entry.items);
-  for (const it of entry.items.filter(isMilestone)) appendItem(td, it, shared, start, entry.items); // ◆は矢羽の上に重ねる
-  tr.append(td);
-  return tr;
-}
-function groupRow(name, tasks, start, count) {
-  const tr = el('tr', 'group');
-  rowOf.set(tr, { group: name });
-  const th = el('th'); th.scope = 'rowgroup'; th.draggable = true;
-  const groups = groupNames(), at = groups.indexOf(name);
-  const cell = el('div', 'cell');
-  const label = el('button', 'name gname', name); label.type = 'button'; label.title = `${name}(クリックで名前を変更)`;
-  label.onclick = () => openGroup(name);
-  cell.append(label, el('span', 'count', `${tasks.length}件`), actions([
-    { text: '▲', label: `グループ ${name} を上へ移動`, disabled: at === 0, run: () => mutate(() => moveGroup(name, groups[at - 1], false)) },
-    { text: '▼', label: `グループ ${name} を下へ移動`, disabled: at === groups.length - 1, run: () => mutate(() => moveGroup(name, groups[at + 1], true)) },
+  const cell = el('div', 'cell'); cell.style.setProperty('--lv', t.level);
+  if (parent) {
+    const open = r.kind === 'open';
+    const tg = el('button', 'tg', open ? '▼' : '▶'); tg.type = 'button';
+    tg.title = open ? '折りたたむ(子タスクを1行にまとめる)' : '展開する';
+    tg.setAttribute('aria-label', `${t.name} を${open ? '折りたたむ' : '展開する'}`); tg.setAttribute('aria-expanded', String(open));
+    tg.onclick = () => toggleCollapse(t);
+    cell.append(tg);
+  } else cell.append(el('span', 'tg-sp'));
+  const name = el('button', 'name', t.name); name.type = 'button'; name.title = `${t.name}(クリックで編集)`;
+  name.onclick = () => openTask(t);
+  cell.append(name, el('span', 'period', periodText(t)), actions([
+    { text: '▲', label: `${t.name} を上へ移動`, disabled: !prevSibling(t), run: () => mutate(() => moveUp(t)) },
+    { text: '▼', label: `${t.name} を下へ移動`, disabled: !nextSibling(t), run: () => mutate(() => moveDown(t)) },
+    { text: '←', label: `${t.name} の階層を上げる`, disabled: t.level === 1, run: () => mutate(() => outdent(t)) },
+    { text: '→', label: `${t.name} の階層を下げる(すぐ上の項目の子にする)`, disabled: !canIndent(t), run: () => mutate(() => indent(t)) },
+    { text: '×', cls: 'del', label: `${t.name} を削除`, run: () => removeTask(t) },
   ]));
   th.append(cell); tr.append(th);
   const td = track(start, count);
-  const a = Math.min(...tasks.map((t) => toIndex(t.start))), b = Math.max(...tasks.map((t) => toIndex(t.end)));
-  const sum = el('div', 'summary'); place(sum, a, b - a + 1, start); td.append(sum);
+  if (r.kind === 'open') {
+    const sum = el('div', 'summary'); place(sum, toIndex(t.start), toIndex(t.end) - toIndex(t.start) + 1, start); td.append(sum);
+  } else {
+    const named = r.kind === 'closed';
+    for (const it of r.items.filter((x) => !isMilestone(x))) appendItem(td, it, named, start, r.items);
+    for (const it of r.items.filter(isMilestone)) appendItem(td, it, named, start, r.items); // ◆は矢羽の上に重ねる
+  }
   tr.append(td);
   return tr;
 }
@@ -472,12 +484,7 @@ function render() {
   thead.append(r1, r2, r3); table.append(thead);
 
   const tbody = el('tbody');
-  for (const g of groupNames()) {
-    const list = state.tasks.filter((t) => t.group === g);
-    tbody.append(groupRow(g, list, start, count));
-    for (const e of rowEntries(g)) tbody.append(taskRow(e, true, start, count));
-  }
-  for (const e of rowEntries('')) tbody.append(taskRow(e, false, start, count));
+  for (const r of visibleRows(screenClosed)) tbody.append(taskRow(r, start, count));
   if (!state.tasks.length) {
     const tr = el('tr', 'none'), th = el('th');
     const box2 = el('div', 'empty');
@@ -578,7 +585,7 @@ async function restoreDrafts() {
   const blank = isPristine() ? state.doc : null;
   for (const x of drafts) {
     let tasks;
-    try { tasks = JSON.parse(x.tasks); if (!Array.isArray(tasks)) continue; } catch { continue; }
+    try { tasks = readTasks(JSON.parse(x.tasks)); } catch { continue; } // 以前の形式の控えも階層に置き換える
     const d = newDoc(false);
     Object.assign(d, { tasks, snap: JSON.stringify(tasks), saved: null, dirty: true, label: `${x.name}(復元)`, suggest: x.fileName });
     state.docs.push(d);
@@ -605,11 +612,11 @@ function ask(title, message, yes, danger, alt) {
 
 /* ---------- タブ ---------- */
 /* 表示中のスケジュールは state の各項目に展開し、切り替えるときに文書へ書き戻す */
-const DOC_KEYS = ['tasks', 'handle', 'fileName', 'mtime', 'dirty', 'lastGroup', 'label', 'snap', 'saved', 'past', 'future', 'suggest'];
+const DOC_KEYS = ['tasks', 'handle', 'fileName', 'mtime', 'dirty', 'lastParent', 'label', 'snap', 'saved', 'past', 'future', 'suggest'];
 let untitledSeq = 0;
 function newDoc(untitled) {
   return {
-    id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, tasks: [], handle: null, fileName: null, mtime: null, dirty: false, lastGroup: '',
+    id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`, tasks: [], handle: null, fileName: null, mtime: null, dirty: false, lastParent: null,
     label: untitled ? `新規スケジュール ${++untitledSeq}` : '', top: 0, left: 0, snap: '[]', saved: '[]', past: [], future: [], suggest: '',
   };
 }
@@ -673,33 +680,18 @@ function renderTabs() {
 }
 
 /* ---------- タスク編集 ---------- */
-const NEW_GROUP = '\0new';
-function fillGroups(current) {
-  const sel = $('#fGroup');
-  sel.replaceChildren();
-  sel.append(new Option('(グループなし)', ''));
-  for (const g of groupNames()) sel.append(new Option(g, g));
-  sel.append(new Option('+ 新しいグループ…', NEW_GROUP));
-  sel.value = current;
-  if (sel.value !== current) sel.value = '';
-  syncNewGroup();
+/** 親の候補。マイルストーン、自分と子孫、3階層を超える組み合わせは除く */
+function parentChoices(me) {
+  const own = me ? subtree(me) : [], h = me ? heightOf(me) : 0;
+  return state.tasks.filter((p) => canHaveChild(p) && !own.includes(p) && p.level + 1 + h <= LEVEL_MAX);
 }
-function syncNewGroup() {
-  const on = $('#fGroup').value === NEW_GROUP;
-  $('#fNewWrap').hidden = !on;
-  if (!on) $('#fNew').value = '';
-  fillRows();
-}
-/** 選択中のグループの行を候補にする。この項目だけの行は候補に出さない */
-function fillRows() {
-  const group = $('#fGroup').value, me = state.editing, sel = $('#fRow');
-  const choices = group === NEW_GROUP ? [] : rowEntries(group).filter((e) => isShared(e) || e.items[0] !== me);
-  state.rowChoices = choices;
-  sel.replaceChildren(new Option('(この項目だけの行)', ''));
-  choices.forEach((e, i) => sel.append(new Option(entryName(e), String(i))));
-  const mine = me ? choices.findIndex((e) => e.items.includes(me)) : -1;
-  sel.value = mine < 0 ? '' : String(mine);
-  $('#fRowWrap').hidden = !choices.length;
+function fillParents(current) {
+  const sel = $('#fParent'), list = parentChoices(state.editing);
+  state.parentChoices = list;
+  sel.replaceChildren(new Option('(なし: 第1階層)', ''));
+  list.forEach((p, i) => sel.append(new Option(`${'　'.repeat(p.level - 1)}${p.name}`, String(i))));
+  const at = list.indexOf(current);
+  sel.value = at < 0 ? '' : String(at);
 }
 function buildSwatches() {
   const box = $('#fColors');
@@ -712,9 +704,10 @@ function buildSwatches() {
   add('', '自動', null);
   for (const [key, [name, hex]] of Object.entries(COLORS)) add(key, name, hex);
 }
+const editingParent = () => !!state.editing && hasChildren(state.editing);
 function syncKind() {
-  const ms = $('#kMs').checked;
-  $('#fDateWrap').hidden = !ms; $('#fMonths').hidden = ms;
+  const ms = $('#kMs').checked, auto = editingParent();
+  $('#fDateWrap').hidden = !ms || auto; $('#fMonths').hidden = ms || auto;
   $('#fNameLabel').textContent = ms ? 'マイルストーン名' : 'タスク名';
   const editing = state.editing ? '編集' : '追加';
   $('#taskTitle').textContent = `${ms ? 'マイルストーン' : 'タスク'}の${editing}`;
@@ -722,15 +715,19 @@ function syncKind() {
   if (ms && !$('#fDate').value && validMonth($('#fStart').value)) $('#fDate').value = `${$('#fStart').value}-01`;
   if (!ms && $('#fDate').value && !$('#fStart').value) { $('#fStart').value = $('#fEnd').value = $('#fDate').value.slice(0, 7); }
 }
-function openTask(t, milestone) {
+/** parent を渡すと、その子として追加する */
+function openTask(t, milestone, parent) {
   state.editing = t;
-  const ms = t ? isMilestone(t) : !!milestone;
+  const ms = t ? isMilestone(t) : !!milestone, auto = editingParent();
   $('#fOk').textContent = t ? '保存' : '追加';
   $('#fDelete').hidden = !t;
   $('#fError').textContent = '';
-  fillGroups(t ? t.group : state.lastGroup);
+  const last = state.tasks.includes(state.lastParent) ? state.lastParent : null;
+  fillParents(t ? parentOf(t) : parent !== undefined ? parent : last);
   const now = nowIndex(), today = new Date();
   $('#kMs').checked = ms; $('#kTask').checked = !ms;
+  $('#kMs').disabled = auto; // 子を持つ項目はマイルストーンにできない
+  $('#fAuto').hidden = !auto;
   $('#fName').value = t ? t.name : '';
   $('#fDate').value = t ? t.date || '' : ms ? toDate(now, today.getDate()) : '';
   $('#fStart').value = t ? (ms ? '' : t.start) : toYm(now);
@@ -752,95 +749,121 @@ function validDate(v) {
   return day >= 1 && day <= daysIn(toIndex(v.slice(0, 7)));
 }
 function submitTask() {
+  const me = state.editing, auto = editingParent();
   const name = $('#fName').value.trim(), start = $('#fStart').value.trim(), end = $('#fEnd').value.trim();
   const ms = $('#kMs').checked, date = $('#fDate').value.trim();
-  const sel = $('#fGroup').value;
-  const group = (sel === NEW_GROUP ? $('#fNew').value : sel).trim();
   const err = (m, f) => { $('#fError').textContent = m; f.focus(); };
-  if (sel === NEW_GROUP && !group) return err('新しいグループ名を入力してください', $('#fNew'));
   if (!name) return err(`${ms ? 'マイルストーン' : 'タスク'}名を入力してください`, $('#fName'));
-  const data = { group, name, highlight: $('#fHi').checked };
+  const data = { name, highlight: $('#fHi').checked };
   const color = document.querySelector('input[name="color"]:checked').value;
   if (color) data.color = color;
-  if (ms) {
-    if (!validDate(date)) return err('日付を入力してください(例: 2026-09-30)', $('#fDate'));
-    Object.assign(data, { type: 'milestone', date, start: date.slice(0, 7), end: date.slice(0, 7) });
+  if (!auto) { // 子を持つ項目の期間は子から決まるので、入力を受け付けない
+    if (ms) {
+      if (!validDate(date)) return err('日付を入力してください(例: 2026-09-30)', $('#fDate'));
+      Object.assign(data, { type: 'milestone', date, start: date.slice(0, 7), end: date.slice(0, 7) });
+    } else {
+      if (!validMonth(start)) return err('開始月を入力してください(例: 2026-04)', $('#fStart'));
+      if (!validMonth(end)) return err('終了月を入力してください(例: 2027-03)', $('#fEnd'));
+      if (start > end) return err('終了月は開始月以降にしてください', $('#fEnd'));
+      Object.assign(data, { start, end });
+    }
+  }
+  const pv = $('#fParent').value, parent = pv === '' ? null : state.parentChoices[+pv];
+  if (me) {
+    if (!auto) { delete me.type; delete me.date; }
+    delete me.color;
+    Object.assign(me, data);
+    if (parentOf(me) !== parent) moveUnder(me, parent);
   } else {
-    if (!validMonth(start)) return err('開始月を入力してください(例: 2026-04)', $('#fStart'));
-    if (!validMonth(end)) return err('終了月を入力してください(例: 2027-03)', $('#fEnd'));
-    if (start > end) return err('終了月は開始月以降にしてください', $('#fEnd'));
-    Object.assign(data, { start, end });
+    const t = { level: parent ? parent.level + 1 : 1, ...data };
+    state.tasks.splice(parent ? subtreeEnd(indexOf(parent)) : state.tasks.length, 0, t);
+    reveal(t);
   }
-  const chosen = $('#fRow').value === '' ? null : state.rowChoices[+$('#fRow').value];
-  if (chosen) {
-    const label = chosen.row || chosen.items[0].name;
-    for (const it of chosen.items) it.row = label;
-    data.row = label;
-  }
-  if (state.editing) {
-    delete state.editing.type; delete state.editing.date; delete state.editing.color; delete state.editing.row;
-    Object.assign(state.editing, data);
-  } else state.tasks.push(data);
-  state.lastGroup = group;
+  state.lastParent = parent;
   $('#taskDlg').close();
   changed();
   return undefined;
 }
-/* ---------- 並べ替え ---------- */
-/** 配列の並びを表示順(グループごと、最後にグループなし)にそろえる */
-function normalize() {
-  const out = [];
-  for (const g of [...groupNames(), '']) {
-    for (const e of rowEntries(g)) {
-      if (!isShared(e)) delete e.items[0].row; // 1項目だけになった行は通常の行に戻す
-      out.push(...e.items);
-    }
-  }
-  state.tasks = out;
+
+/* ---------- 並べ替えと階層の変更 ---------- */
+/** 一覧の階層を整える。先頭は第1階層、1つ前より2段以上深くしない、マイルストーンの下には置かない */
+function fixLevels(list) {
+  list.forEach((t, i) => {
+    const prev = list[i - 1];
+    const max = !prev ? 1 : isMilestone(prev) ? prev.level : Math.min(LEVEL_MAX, prev.level + 1);
+    t.level = Math.max(1, Math.min(max, Number.isInteger(t.level) ? t.level : 1));
+  });
 }
+/** 階層を整え、子を持つ項目の期間を子から決め直す */
+function normalizeList(list) {
+  fixLevels(list);
+  for (let i = list.length - 1; i >= 0; i--) { // 後ろから決めるので、孫の期間は子に反映済み
+    const t = list[i], kids = [];
+    for (let j = i + 1; j < list.length && list[j].level > t.level; j++) if (list[j].level === t.level + 1) kids.push(list[j]);
+    if (!kids.length) { delete t.collapsed; continue; }
+    t.start = kids.map((k) => k.start).sort()[0];
+    t.end = kids.map((k) => k.end).sort().pop();
+  }
+  return list;
+}
+function normalize() { normalizeList(state.tasks); }
 function mutate(op) {
-  const before = serialize();
+  const before = snapshot();
   op();
   normalize();
-  if (serialize() !== before) changed();
+  if (snapshot() !== before) changed();
 }
-/* 行にまとまった項目は一緒に動かす */
-function moveTaskBeside(t, target, after) {
-  const mates = rowMates(t), anchor = rowMates(target);
-  if (mates.includes(target)) return;
-  const rest = state.tasks.filter((x) => !mates.includes(x));
-  const at = after ? rest.indexOf(anchor[anchor.length - 1]) + 1 : rest.indexOf(anchor[0]);
-  for (const m of mates) m.group = target.group;
-  rest.splice(at, 0, ...mates);
-  state.tasks = rest;
+/** 項目を子孫ごと一覧から取り出す */
+function takeBlock(t) { const i = indexOf(t); return state.tasks.splice(i, subtreeEnd(i) - i); }
+const shiftLevels = (block, d) => { for (const x of block) x.level += d; };
+/** 項目が見えるよう、親をすべて展開する */
+function reveal(t) { for (let p = parentOf(t); p; p = parentOf(p)) p.collapsed = false; }
+/** parent の最後の子として置く。parent が null なら末尾に第1階層として置く */
+function moveUnder(t, parent) {
+  const block = takeBlock(t);
+  shiftLevels(block, (parent ? parent.level + 1 : 1) - block[0].level);
+  state.tasks.splice(parent ? subtreeEnd(indexOf(parent)) : state.tasks.length, 0, ...block);
+  reveal(t);
 }
-function moveTaskIntoGroup(t, g) {
-  const mates = rowMates(t);
-  if (mates.includes(state.tasks.find((x) => x.group === g))) return; // 既に先頭。外すとグループの順序が変わるので何もしない
-  const rest = state.tasks.filter((x) => !mates.includes(x));
-  for (const m of mates) m.group = g;
-  rest.splice(rest.findIndex((x) => x.group === g), 0, ...mates);
-  state.tasks = rest;
+function moveUp(t) { const p = prevSibling(t); if (!p) return; const block = takeBlock(t); state.tasks.splice(indexOf(p), 0, ...block); }
+function moveDown(t) { const n = nextSibling(t); if (!n) return; const block = takeBlock(t); state.tasks.splice(subtreeEnd(indexOf(n)), 0, ...block); }
+function canIndent(t) { const p = prevSibling(t); return !!p && canHaveChild(p) && p.level + 1 + heightOf(t) <= LEVEL_MAX; }
+/** すぐ上の兄弟の最後の子にする。並び順は変わらない */
+function indent(t) { if (!canIndent(t)) return; const p = prevSibling(t); shiftLevels(subtree(t), 1); p.collapsed = false; }
+/** 親と同じ階層にし、親の子孫の後ろに置く */
+function outdent(t) {
+  const p = parentOf(t); if (!p) return;
+  const block = takeBlock(t);
+  shiftLevels(block, -1);
+  state.tasks.splice(subtreeEnd(indexOf(p)), 0, ...block);
 }
-function moveGroup(g, target, after) {
-  if (g === target) return;
-  const moved = state.tasks.filter((t) => t.group === g);
-  const rest = state.tasks.filter((t) => t.group !== g);
-  const first = rest.findIndex((t) => t.group === target);
-  const at = after ? first + rest.filter((t) => t.group === target).length : first;
-  rest.splice(at, 0, ...moved);
-  state.tasks = rest;
+function toggleCollapse(t) { t.collapsed = !t.collapsed; changed(); }
+/** 指定した階層までを表示し、それより下を折りたたむ */
+function setViewLevel(level) {
+  for (const t of state.tasks) if (hasChildren(t)) t.collapsed = t.level >= level;
+  changed();
 }
-function clearDrop() { document.querySelectorAll('.drop-before,.drop-after').forEach((r) => r.classList.remove('drop-before', 'drop-after')); }
-/** ポインタ位置の行と、その行に落とせるかどうかを返す */
+function clearDrop() { document.querySelectorAll('.drop-before,.drop-after,.drop-in').forEach((r) => r.classList.remove('drop-before', 'drop-after', 'drop-in')); }
+/**
+ * ポインタ位置の行と、落とし方を返す。行の上半分なら前、下半分なら後ろ(子孫の後)に兄弟として置く。
+ * 展開している親の下半分なら、その最初の子にする。3階層を超えるときは落とせない
+ */
 function dropTarget(e) {
   const tr = e.target.closest && e.target.closest('tbody tr');
   const ref = tr && rowOf.get(tr), d = state.drag;
   if (!ref || !d) return null;
-  const r = tr.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
-  if (d.group != null) return ref.group != null && ref.group !== d.group ? { tr, ref, after } : null;
-  if (rowMates(d.task).includes(ref.task)) return null;
-  return { tr, ref, after: ref.group != null ? true : after };
+  const target = ref.task, moving = d.task;
+  if (subtree(moving).includes(target)) return null;
+  const r = tr.getBoundingClientRect(), lower = e.clientY > r.top + r.height / 2, h = heightOf(moving);
+  if (lower && hasChildren(target) && !target.collapsed) return target.level + 1 + h <= LEVEL_MAX ? { tr, target, mode: 'child' } : null;
+  if (target.level + h > LEVEL_MAX) return null;
+  return { tr, target, mode: lower ? 'after' : 'before' };
+}
+function dropBlock(moving, target, mode) {
+  const block = takeBlock(moving);
+  shiftLevels(block, (mode === 'child' ? target.level + 1 : target.level) - block[0].level);
+  const i = indexOf(target);
+  state.tasks.splice(mode === 'before' ? i : mode === 'child' ? i + 1 : subtreeEnd(i), 0, ...block);
 }
 function initDrag() {
   const box = $('#gantt');
@@ -849,7 +872,7 @@ function initDrag() {
     if (!ref) return;
     state.drag = ref;
     e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', ref.task ? ref.task.name : ref.group);
+    e.dataTransfer.setData('text/plain', ref.task.name);
     tr.classList.add('dragging');
   });
   box.addEventListener('dragover', (e) => {
@@ -857,7 +880,7 @@ function initDrag() {
     clearDrop();
     if (!t) return;
     e.preventDefault(); e.dataTransfer.dropEffect = 'move';
-    t.tr.classList.add(t.after ? 'drop-after' : 'drop-before');
+    t.tr.classList.add(t.mode === 'before' ? 'drop-before' : t.mode === 'child' ? 'drop-in' : 'drop-after');
   });
   box.addEventListener('dragleave', clearDrop);
   box.addEventListener('drop', (e) => {
@@ -865,11 +888,7 @@ function initDrag() {
     e.preventDefault(); clearDrop();
     if (!t) return;
     state.drag = null;
-    mutate(() => {
-      if (d.group != null) moveGroup(d.group, t.ref.group, t.after);
-      else if (t.ref.group != null) moveTaskIntoGroup(d.task, t.ref.group);
-      else moveTaskBeside(d.task, t.ref.task, t.after);
-    });
+    mutate(() => dropBlock(d.task, t.target, t.mode));
   });
   box.addEventListener('dragend', () => {
     clearDrop(); state.drag = null;
@@ -880,7 +899,9 @@ function initDrag() {
 /* ---------- バーのドラッグ ---------- */
 const EDGE = 14, IDX_MIN = YEAR_MIN * 12, IDX_MAX = YEAR_MAX * 12 + 11, SCROLL_ZONE = 30;
 const cssPx = (name) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
+/** 子を持つ項目の矢羽は、子ごと動かすだけで端は伸び縮みしない */
 function barZone(e, bar) {
+  if (hasChildren(itemOf.get(bar))) return 'move';
   const r = bar.getBoundingClientRect(), x = e.clientX - r.left;
   return x < EDGE ? 'start' : x > r.width - EDGE ? 'end' : 'move';
 }
@@ -890,6 +911,12 @@ function draggedRange(d, delta) {
   if (d.mode === 'end') return [d.s0, Math.min(IDX_MAX, Math.max(d.e0 + delta, d.s0))];
   const k = Math.max(IDX_MIN - d.s0, Math.min(IDX_MAX - d.e0, delta));
   return [d.s0 + k, d.e0 + k];
+}
+/** 項目を子孫ごと k か月ずらす。マイルストーンの日は、その月の日数に収める */
+function shiftTask(t, k) {
+  for (const x of subtree(t)) {
+    if (isMilestone(x)) { const i = toIndex(x.date.slice(0, 7)) + k; setDate(x, toDate(i, Math.min(+x.date.slice(8), daysIn(i)))); } else { x.start = toYm(toIndex(x.start) + k); x.end = toYm(toIndex(x.end) + k); }
+  }
 }
 /** ポインタの追従、自動スクロール、Esc での取り消しをまとめて扱う */
 function dragSession(e, update, commit) {
@@ -932,33 +959,35 @@ function commitDrag(oldFirst, leftEdge) {
   box.scrollLeft = Math.min(box.scrollLeft + (oldFirst - first) * W, (leftEdge - first) * W);
 }
 function startBarDrag(e, bar) {
-  const task = itemOf.get(bar), W = cssPx('--month'), first = calendarRange().start, shared = rowMates(task).length > 1;
+  const task = itemOf.get(bar), W = cssPx('--month'), first = calendarRange().start, tr = bar.closest('tr');
+  const named = tr.classList.contains('closed'), group = hasChildren(task);
   const d = { mode: barZone(e, bar), s0: toIndex(task.start), e0: toIndex(task.end) };
   let ns = d.s0, ne = d.e0;
-  const period = bar.closest('tr').querySelector('.period');
+  const period = tr.querySelector('.period');
   dragSession(e, (px) => {
     [ns, ne] = draggedRange(d, Math.round(px / W));
     bar.classList.add('moving');
     place(bar, ns, ne - ns + 1, first);
-    if (shared) return; // 名前を出す行は文字も行全体の期間もドロップ時に更新する
+    if (named) return; // 名前を出す行は、行全体の期間をドロップ時に更新する
     bar.textContent = barLabel(ns, ne);
     period.textContent = periodText({ start: toYm(ns), end: toYm(ne) });
   }, () => {
     if (ns === d.s0 && ne === d.e0) { render(); return; }
-    task.start = toYm(ns); task.end = toYm(ne);
+    if (group) shiftTask(task, ns - d.s0); else { task.start = toYm(ns); task.end = toYm(ne); }
     commitDrag(first, ns);
   });
 }
 function startMilestoneDrag(e, mark) {
-  const tr = mark.closest('tr'), task = itemOf.get(mark), W = cssPx('--month'), first = calendarRange().start, shared = rowMates(task).length > 1;
+  const tr = mark.closest('tr'), task = itemOf.get(mark), W = cssPx('--month'), first = calendarRange().start;
+  const named = tr.classList.contains('closed'), mates = named ? childrenOf(rowOf.get(tr).task) : [task];
   const original = task.date, pos0 = datePosition(original), period = tr.querySelector('.period'), label = mark.nextElementSibling;
   let date = original;
   dragSession(e, (px) => {
     date = positionDate(pos0 + px / W);
     mark.classList.add('moving');
     const moved = { ...task, date };
-    placeMilestone(mark, label, moved, first, milestoneSide(moved, rowMates(task)));
-    if (!shared) period.textContent = periodText({ date });
+    placeMilestone(mark, label, moved, first, milestoneSide(moved, mates));
+    if (!named) period.textContent = periodText({ date });
   }, () => {
     if (date === original) { render(); return; }
     setDate(task, date);
@@ -978,57 +1007,23 @@ function initBarDrag() {
   });
 }
 
-/* ---------- グループ名の変更 ---------- */
-function openRow(entry) { openGroup(entry.row, entry); }
-function openGroup(name, entry) {
-  state.renaming = name; state.renamingRow = entry || null;
-  $('#groupTitle').textContent = entry ? '行の名前の変更' : 'グループ名の変更';
-  $('#gLabel').textContent = entry ? '行の名前' : 'グループ名';
-  $('#gName').value = name; $('#gError').textContent = '';
-  $('#groupDlg').showModal();
-  $('#gName').select();
-}
-async function submitGroup() {
-  const old = state.renaming, v = $('#gName').value.trim();
-  if (!v) { $('#gError').textContent = '名前を入力してください'; $('#gName').focus(); return; }
-  $('#groupDlg').close();
-  if (v === old) return;
-  if (state.renamingRow) {
-    for (const t of state.renamingRow.items) t.row = v;
-    changed();
-    return;
-  }
-  const list = state.tasks.filter((t) => t.group === old);
-  if (groupNames().includes(v) && !await ask('グループの統合', `「${v}」は既にあります。「${old}」の ${list.length} 件を「${v}」に統合しますか?`, '統合')) return;
-  for (const t of list) t.group = v;
-  if (state.lastGroup === old) state.lastGroup = v;
-  changed();
-}
-
 /* ---------- 複製と右クリックメニュー ---------- */
-function uniqueRowName(group, base) {
-  const used = new Set(state.tasks.filter((t) => t.group === group && t.row).map((t) => t.row));
-  let name = `${base} のコピー`;
-  for (let n = 2; used.has(name); n++) name = `${base} のコピー ${n}`;
-  return name;
-}
-/** 元の行のすぐ下に複製を置く。同じ行に重ねると見分けにくいので、項目の複製は別の行にする */
-function duplicateItems(items, rowName) {
-  const taken = new Set(state.tasks.map((t) => t.name));
-  const copyName = (n) => { let c = `${n} のコピー`; for (let i = 2; taken.has(c); i++) c = `${n} のコピー ${i}`; return c; };
-  const copies = items.map((t) => {
-    const c = { ...t, name: rowName ? t.name : copyName(t.name) };
-    if (rowName) c.row = rowName; else delete c.row;
-    return c;
-  });
-  const anchor = rowMates(items[0]), at = state.tasks.indexOf(anchor[anchor.length - 1]) + 1;
-  state.tasks.splice(at, 0, ...copies);
+/** 子孫ごと複製し、元の項目(子孫を含む)のすぐ後ろに置く */
+function duplicate(t) {
+  const taken = new Set(state.tasks.map((x) => x.name));
+  let name = `${t.name} のコピー`;
+  for (let i = 2; taken.has(name); i++) name = `${t.name} のコピー ${i}`;
+  const copies = subtree(t).map((x) => ({ ...x }));
+  copies[0].name = name;
+  state.tasks.splice(subtreeEnd(indexOf(t)), 0, ...copies);
   changed();
   flashRow(copies[0]);
 }
+/** 追加した項目の行を目立たせる。折りたたんだ行の中なら、その行を目立たせる */
 function flashRow(item) {
-  const node = [...document.querySelectorAll('#gantt .bar, #gantt .ms')].find((x) => itemOf.get(x) === item);
-  const tr = node && node.closest('tr');
+  const rows = [...document.querySelectorAll('#gantt tbody tr')];
+  let tr = rows.find((r) => (rowOf.get(r) || {}).task === item);
+  if (!tr) { const node = [...document.querySelectorAll('#gantt .bar, #gantt .ms')].find((x) => itemOf.get(x) === item); tr = node && node.closest('tr'); }
   if (!tr) return;
   tr.classList.add('added');
   tr.scrollIntoView({ block: 'nearest' });
@@ -1055,14 +1050,17 @@ function showMenu(x, y, title, items) {
   m.querySelector('button').focus();
 }
 function itemMenu(t) {
-  const kind = isMilestone(t) ? 'マイルストーン' : 'タスク';
-  return [
-    { label: '編集', run: () => openTask(t) },
-    { label: '複製', run: () => duplicateItems([t]) },
+  const kind = isMilestone(t) ? 'マイルストーン' : 'タスク', parent = hasChildren(t);
+  const items = [{ label: '編集', run: () => openTask(t) }];
+  if (canHaveChild(t)) items.push({ label: '子タスクを追加', run: () => openTask(null, false, t) }, { label: '子マイルストーンを追加', run: () => openTask(null, true, t) });
+  if (parent) items.push({ label: t.collapsed ? '展開する' : '折りたたむ', run: () => toggleCollapse(t) });
+  items.push(
+    { label: '複製', run: () => duplicate(t) },
     { label: t.highlight ? '強調表示を解除' : '強調表示する', run: () => toggleHighlight(t) },
     '-',
-    { label: `${kind}を削除`, danger: true, run: () => removeTask(t) },
-  ];
+    { label: parent ? `${kind}を子タスクごと削除` : `${kind}を削除`, danger: true, run: () => removeTask(t) },
+  );
+  return items;
 }
 /** target(バー、◆、行)に合わせたメニューを出す。x / y がなければ要素の位置に出す */
 function openMenuFor(target, x, y) {
@@ -1070,14 +1068,8 @@ function openMenuFor(target, x, y) {
   if (!hit && !ref) return false;
   const anchor = (hit || tr.querySelector('th')).getBoundingClientRect();
   x = x || anchor.left + 8; y = y || anchor.bottom - 4;
-  if (hit) { const t = itemOf.get(hit); showMenu(x, y, t.name, itemMenu(t)); return true; }
-  if (ref.group != null) { showMenu(x, y, ref.group, [{ label: 'グループ名を変更', run: () => openGroup(ref.group) }]); return true; }
-  const entry = rowEntries(ref.task.group).find((en) => en.items.includes(ref.task));
-  if (!isShared(entry)) { showMenu(x, y, ref.task.name, itemMenu(ref.task)); return true; }
-  showMenu(x, y, entry.row, [
-    { label: '行の名前を変更', run: () => openRow(entry) },
-    { label: '行を複製', run: () => duplicateItems(entry.items, uniqueRowName(ref.task.group, entry.row)) },
-  ]);
+  const t = hit ? itemOf.get(hit) : ref.task;
+  showMenu(x, y, t.name, itemMenu(t));
   return true;
 }
 function initContextMenu() {
@@ -1104,8 +1096,10 @@ function initContextMenu() {
 
 async function removeTask(t) {
   $('#taskDlg').close();
-  if (!await ask('タスクの削除', `「${t.name}」を削除しますか?`, '削除', true)) return;
-  state.tasks.splice(state.tasks.indexOf(t), 1);
+  const n = subtree(t).length - 1;
+  const msg = n ? `「${t.name}」と、その子タスク ${n} 件を削除しますか?` : `「${t.name}」を削除しますか?`;
+  if (!await ask('タスクの削除', msg, '削除', true)) return;
+  takeBlock(t);
   changed();
 }
 
@@ -1113,33 +1107,86 @@ async function removeTask(t) {
 function serialize() {
   return JSON.stringify({
     app: APP, version: VERSION,
-    tasks: state.tasks.map((t) => (isMilestone(t)
-      ? { type: 'milestone', group: t.group, name: t.name, date: t.date, highlight: t.highlight, ...(t.color ? { color: t.color } : {}), ...(t.row ? { row: t.row } : {}) }
-      : { group: t.group, name: t.name, start: t.start, end: t.end, highlight: t.highlight, ...(t.color ? { color: t.color } : {}), ...(t.row ? { row: t.row } : {}) })),
+    tasks: state.tasks.map((t) => {
+      const o = isMilestone(t) ? { type: 'milestone', level: t.level, name: t.name, date: t.date } : { level: t.level, name: t.name, start: t.start, end: t.end };
+      o.highlight = t.highlight;
+      if (t.color) o.color = t.color;
+      if (t.collapsed) o.collapsed = true;
+      return o;
+    }),
   }, null, 2) + '\n';
 }
+const withoutGroup = ({ group, row, ...rest }) => rest;
+/**
+ * 以前の形式(グループと、1行に複数の項目を置く row)を階層に置き換える。
+ * グループは第1階層に、1行にまとめていた項目は行の名前の親の下に折りたたんで置くので、見た目はほぼ変わらない
+ */
+function fromGroups(items) {
+  const groups = [];
+  for (const t of items) if (t.group && !groups.includes(t.group)) groups.push(t.group);
+  const out = [];
+  for (const g of [...groups, '']) {
+    const list = items.filter((t) => t.group === g);
+    if (!list.length) continue;
+    const base = g ? 2 : 1;
+    if (g) out.push({ level: 1, name: g, highlight: false, start: list[0].start, end: list[0].end });
+    const done = new Set();
+    for (const t of list) {
+      if (done.has(t)) continue;
+      const mates = t.row ? list.filter((x) => x.row === t.row) : [t];
+      mates.forEach((x) => done.add(x));
+      if (mates.length > 1) {
+        out.push({ level: base, name: t.row, highlight: false, collapsed: true, start: mates[0].start, end: mates[0].end });
+        for (const x of mates) out.push({ ...withoutGroup(x), level: base + 1 });
+      } else out.push({ ...withoutGroup(t), level: base });
+    }
+  }
+  return out;
+}
 /** 内容を確認してからタスク一覧を返す。不正な場合は例外にして、編集中のデータを壊さない */
+function readTasks(list) {
+  if (!Array.isArray(list)) throw new Error('スケジュールのファイルではありません(tasks がありません)');
+  const legacy = !list.some((t) => t && typeof t === 'object' && 'level' in t);
+  const items = list.map((t, i) => {
+    const where = `${i + 1} 件目のタスク`;
+    if (!t || typeof t !== 'object') throw new Error(`${where}の形式が不正です`);
+    const name = typeof t.name === 'string' ? t.name.trim() : '';
+    if (!name) throw new Error(`${where}にタスク名がありません`);
+    const o = { name, highlight: t.highlight === true };
+    if (Object.hasOwn(COLORS, t.color)) o.color = t.color; // 知らない色名は自動の色として扱う
+    if (t.type === 'milestone') {
+      if (!validDate(t.date)) throw new Error(`${where}の日付が不正です`);
+      Object.assign(o, { type: 'milestone', date: t.date, start: t.date.slice(0, 7), end: t.date.slice(0, 7) });
+    } else if (typeof t.start === 'string' && validMonth(t.start) && typeof t.end === 'string' && validMonth(t.end) && t.start <= t.end) {
+      Object.assign(o, { start: t.start, end: t.end });
+    } else o.noPeriod = `${where}の開始月・終了月が不正です`; // 子を持つ親なら、期間は子から決まるので問題ない
+    if (legacy) {
+      const group = t.group == null ? '' : t.group;
+      if (typeof group !== 'string') throw new Error(`${where}のグループが不正です`);
+      o.group = group.trim();
+      if (typeof t.row === 'string' && t.row.trim()) o.row = t.row.trim();
+    } else {
+      o.level = Number.isInteger(t.level) ? t.level : 1;
+      if (t.collapsed === true) o.collapsed = true;
+    }
+    return o;
+  });
+  const tasks = legacy ? fromGroups(items) : items;
+  fixLevels(tasks);
+  tasks.forEach((t, i) => {
+    if (!t.noPeriod) return;
+    if (!(tasks[i + 1] && tasks[i + 1].level > t.level)) throw new Error(t.noPeriod);
+    const kid = tasks[i + 1];
+    t.start = kid.start || '2000-01'; t.end = kid.end || '2000-01'; // 仮の値。直後に子から決め直す
+    delete t.noPeriod;
+  });
+  return normalizeList(tasks);
+}
 function parseFile(text) {
   let d;
   try { d = JSON.parse(text.replace(/^﻿/, '')); } catch { throw new Error('JSON として読み込めません'); }
   if (!d || !Array.isArray(d.tasks)) throw new Error('スケジュールのファイルではありません(tasks がありません)');
-  return d.tasks.map((t, i) => {
-    const where = `${i + 1} 件目のタスク`;
-    if (!t || typeof t !== 'object') throw new Error(`${where}の形式が不正です`);
-    const name = typeof t.name === 'string' ? t.name.trim() : '';
-    const group = t.group == null ? '' : t.group;
-    if (!name) throw new Error(`${where}にタスク名がありません`);
-    if (typeof group !== 'string') throw new Error(`${where}のグループが不正です`);
-    const base = { group: group.trim(), name, highlight: t.highlight === true };
-    if (Object.hasOwn(COLORS, t.color)) base.color = t.color; // 知らない色名は自動の色として扱う
-    if (typeof t.row === 'string' && t.row.trim()) base.row = t.row.trim();
-    if (t.type === 'milestone') {
-      if (!validDate(t.date)) throw new Error(`${where}の日付が不正です`);
-      return { ...base, type: 'milestone', date: t.date, start: t.date.slice(0, 7), end: t.date.slice(0, 7) };
-    }
-    if (typeof t.start !== 'string' || !validMonth(t.start) || typeof t.end !== 'string' || !validMonth(t.end) || t.start > t.end) throw new Error(`${where}の開始月・終了月が不正です`);
-    return { ...base, start: t.start, end: t.end };
-  });
+  return readTasks(d.tasks);
 }
 const PICKER = { types: [{ description: 'スケジュール (JSON)', accept: { 'application/json': ['.json'] } }] };
 const suggestedName = () => state.fileName || state.suggest || 'macro-schedule.json';
@@ -1151,7 +1198,7 @@ function loaded(text, name, handle, mtime) {
     state.docs.splice(state.docs.indexOf(state.doc) + 1, 0, d);
     stash(); state.doc = d;
   }
-  Object.assign(state, { tasks, fileName: name, handle, mtime, dirty: false, lastGroup: '', label: '', past: [], future: [], suggest: '' });
+  Object.assign(state, { tasks, fileName: name, handle, mtime, dirty: false, lastParent: null, label: '', past: [], future: [], suggest: '' });
   normalize();
   state.snap = state.saved = snapshot();
   render();
@@ -1247,23 +1294,25 @@ function fitText(text, widthIn, pt) {
   return out;
 }
 const textWidth = (text, pt) => ([...text].reduce((a, c) => a + (/[\x00-\xff]/.test(c) ? 0.55 : 1), 0) * pt) / 72;
-/** 表示順の行に展開し、スライドごとに分ける。見出しだけがページ末に残らないようにする */
-function slideRows() {
-  const rows = [];
-  for (const g of groupNames()) {
-    const list = state.tasks.filter((t) => t.group === g);
-    rows.push({ group: g, tasks: list }, ...rowEntries(g).map((e) => ({ ...e, indented: true })));
-  }
-  rows.push(...rowEntries(''));
+/**
+ * 出力する見え方。第1階層まで、第2階層まで、第3階層まで(すべて展開)を、データにある深さの分だけ作る。
+ * 画面の折りたたみには左右されない
+ */
+function exportViews() {
+  return Array.from({ length: maxLevel() }, (_, k) => ({ level: k + 1, name: `第${k + 1}階層`, rows: visibleRows((t) => t.level >= k + 1) }));
+}
+/** スライドごとに分ける。展開した親の行だけがページ末に残らないようにする */
+function paginate(rows) {
   const pages = [];
   for (let i = 0; i < rows.length;) {
     let n = Math.min(SLIDE.rows, rows.length - i);
-    if (n > 1 && rows[i + n - 1].group != null && i + n < rows.length) n--;
+    if (n > 1 && rows[i + n - 1].kind === 'open' && i + n < rows.length) n--;
     pages.push(rows.slice(i, i + n));
     i += n;
   }
   return pages;
 }
+const rowMark = (r) => (r.kind === 'leaf' && isMilestone(r.t) ? '◆ ' : r.t.highlight ? '★ ' : '');
 function drawSlide(pres, slide, rows, page, pages, title, rowH) {
   const S = SLIDE, shapes = pres.shapes, { start, count } = calendarRange();
   const x0 = S.margin + S.left, mw = (S.w - S.margin * 2 - S.left) / count;
@@ -1294,8 +1343,8 @@ function drawSlide(pres, slide, rows, page, pages, title, rowH) {
 
   const y0 = S.top + headH, bodyH = rows.length * rowH;
   rows.forEach((r, n) => {
-    const y = y0 + n * rowH, name = r.group != null ? r.group : entryName(r);
-    slide.addShape(shapes.RECTANGLE, { x: S.margin, y, w: S.w - S.margin * 2, h: rowH, fill: r.group != null ? { color: S.group } : { color: 'FFFFFF' }, line: { color: S.grid, width: 0.5 }, objectName: `行: ${name}` });
+    const y = y0 + n * rowH, top = r.kind !== 'leaf' && r.t.level === 1;
+    slide.addShape(shapes.RECTANGLE, { x: S.margin, y, w: S.w - S.margin * 2, h: rowH, fill: { color: top ? S.group : 'FFFFFF' }, line: { color: S.grid, width: 0.5 }, objectName: `行: ${r.t.name}` });
   });
   for (let i = start + 1; i < start + count; i++) {
     const fy = monthOf(i) === 4;
@@ -1305,36 +1354,33 @@ function drawSlide(pres, slide, rows, page, pages, title, rowH) {
   slide.addShape(shapes.LINE, { x: x0, y: y0, w: 0, h: bodyH, line: { color: S.fy, width: 1 }, objectName: 'タスク列の境界' });
 
   rows.forEach((r, n) => {
-    const y = y0 + n * rowH;
-    if (r.group != null) {
-      text(fitText(`${r.group} (${r.tasks.length}件)`, S.left - 0.16, 9.5), { x: S.margin + 0.08, y, w: S.left - 0.14, h: rowH, fontSize: 9.5, bold: true, objectName: `グループ: ${r.group}` });
-      const a = Math.min(...r.tasks.map((t) => toIndex(t.start))), b = Math.max(...r.tasks.map((t) => toIndex(t.end)));
-      slide.addShape(shapes.RECTANGLE, { x: xOf(a) + 0.02, y: y + rowH / 2 - 0.02, w: (b - a + 1) * mw - 0.04, h: 0.04, fill: { color: S.summary }, line: { color: S.summary, width: 0 }, objectName: `グループ期間: ${r.group}` });
+    const y = y0 + n * rowH, t = r.t, parent = r.kind !== 'leaf', indent = 0.08 + (t.level - 1) * 0.2;
+    text(fitText(rowMark(r) + t.name, S.left - indent - 0.08, 9.5), { x: S.margin + indent, y, w: S.left - indent - 0.04, h: rowH, fontSize: 9.5, bold: parent || t.highlight, objectName: `タスク名: ${t.name}` });
+    if (r.kind === 'open') {
+      const a = toIndex(t.start), b = toIndex(t.end);
+      slide.addShape(shapes.RECTANGLE, { x: xOf(a) + 0.02, y: y + rowH / 2 - 0.02, w: (b - a + 1) * mw - 0.04, h: 0.04, fill: { color: S.summary }, line: { color: S.summary, width: 0 }, objectName: `親タスクの期間: ${t.name}` });
       return;
     }
-    const shared = isShared(r), first = r.items[0], indent = r.indented ? 0.26 : 0.08;
-    const mark = shared ? '' : isMilestone(first) ? '◆ ' : first.highlight ? '★ ' : '';
-    const label = entryName(r);
-    text(fitText(mark + label, S.left - indent - 0.08, 9.5), { x: S.margin + indent, y, w: S.left - indent - 0.04, h: rowH, fontSize: 9.5, bold: !shared && first.highlight, objectName: `タスク名: ${label}` });
-    const draw = (t) => {
-      const { fill: color, text: labelColor } = itemColors(t);
-      if (isMilestone(t)) {
-        const size = Math.min(0.22, rowH * 0.62), cx = xOf(0) + datePosition(t.date) * mw;
+    const named = r.kind === 'closed';
+    const draw = (it) => {
+      const { fill: color, text: labelColor } = itemColors(it);
+      if (isMilestone(it)) {
+        const size = Math.min(0.22, rowH * 0.62), cx = xOf(0) + datePosition(it.date) * mw;
         const lx = Math.max(x0 + size / 2, cx);
-        slide.addShape(shapes.DIAMOND, { x: lx - size / 2, y: y + (rowH - size) / 2, w: size, h: size, fill: { color }, line: { color, width: 0 }, objectName: `マイルストーン: ${t.name}` });
-        const side = milestoneSide(t, r.items);
+        slide.addShape(shapes.DIAMOND, { x: lx - size / 2, y: y + (rowH - size) / 2, w: size, h: size, fill: { color }, line: { color, width: 0 }, objectName: `マイルストーン: ${it.name}` });
+        const side = milestoneSide(it, r.items);
         if (side === 'none') return;
-        const note = milestoneNote(t), lw = Math.min(textWidth(note, 8) + 0.08, 3);
+        const note = milestoneNote(it), lw = Math.min(textWidth(note, 8) + 0.08, 3);
         const right = side === 'right' && lx + size / 2 + 0.04 + lw <= S.w - S.margin;
-        text(fitText(note, lw, 8), { x: right ? lx + size / 2 + 0.04 : lx - size / 2 - 0.04 - lw, y, w: lw, h: rowH, fontSize: 8, color: S.muted, align: right ? 'left' : 'right', objectName: `マイルストーン名: ${t.name}` });
+        text(fitText(note, lw, 8), { x: right ? lx + size / 2 + 0.04 : lx - size / 2 - 0.04 - lw, y, w: lw, h: rowH, fontSize: 8, color: S.muted, align: right ? 'left' : 'right', objectName: `マイルストーン名: ${it.name}` });
         return;
       }
-      const s = toIndex(t.start), months = toIndex(t.end) - s + 1, w = months * mw - 0.04, caption = barCaption(t, shared);
-      const o = { shape: shapes.PENTAGON, x: xOf(s) + 0.02, y: y + 0.04, w, h: rowH - 0.08, fill: { color }, line: { color, width: 0 }, objectName: `バー: ${t.name}` };
+      const s = toIndex(it.start), months = toIndex(it.end) - s + 1, w = months * mw - 0.04, caption = barCaption(it, named);
+      const o = { shape: shapes.PENTAGON, x: xOf(s) + 0.02, y: y + 0.04, w, h: rowH - 0.08, fill: { color }, line: { color, width: 0 }, objectName: `バー: ${it.name}` };
       if (caption && textWidth(caption, 8) + 0.3 < w) text(caption, { ...o, fontSize: 8, bold: true, color: labelColor, align: 'center' });
       else slide.addShape(o.shape, o);
     };
-    r.items.filter((t) => !isMilestone(t)).forEach(draw);
+    r.items.filter((it) => !isMilestone(it)).forEach(draw);
     r.items.filter(isMilestone).forEach(draw); // ◆は矢羽の上に重ねる
   });
 }
@@ -1382,16 +1428,20 @@ async function exportPptx() {
     const title = (state.fileName || 'スケジュール').replace(/\.json$/i, '');
     pres.layout = 'LAYOUT_WIDE'; pres.title = title; pres.author = APP; pres.company = ''; pres.subject = '大日程';
     pres.theme = { headFontFace: SLIDE.font, bodyFontFace: SLIDE.font };
-    const pages = slideRows();
-    // 行が少なければ高さを広げてスライドを埋める。全スライドで同じ高さにそろえる
-    const body = SLIDE.h - SLIDE.top - SLIDE.head * 3 - SLIDE.bottom;
-    const rowH = Math.min(SLIDE.rowMax, body / Math.max(...pages.map((r) => r.length)));
-    pages.forEach((rows, i) => drawSlide(pres, pres.addSlide(), rows, i + 1, pages.length, title, rowH));
+    const views = exportViews(), body = SLIDE.h - SLIDE.top - SLIDE.head * 3 - SLIDE.bottom;
+    let total = 0;
+    for (const v of views) { // 階層ごとの見え方を、続けてスライドにする
+      const pages = paginate(v.rows);
+      // 行が少なければ高さを広げてスライドを埋める。同じ見え方のスライドは同じ高さにそろえる
+      const rowH = Math.min(SLIDE.rowMax, body / Math.max(...pages.map((r) => r.length)));
+      pages.forEach((rows, i) => drawSlide(pres, pres.addSlide(), rows, i + 1, pages.length, views.length > 1 ? `${title}(${v.name})` : title, rowH));
+      total += pages.length;
+    }
     const blob = await fixArrowTips(await pres.write({ outputType: 'arraybuffer' }));
     const a = el('a'); a.href = URL.createObjectURL(blob); a.download = `${title}.pptx`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-    flashExported(`${a.download} を出力しました(${pages.length} スライド)`);
+    flashExported(`${a.download} を出力しました(${total} スライド)`);
   } finally { btn.disabled = false; btn.textContent = label; }
 }
 
@@ -1442,9 +1492,9 @@ function diamondShape(id, t, col, offset, row) {
   const c = itemColors(t), top = Math.round((XL.rowEmu - XL.marker) / 2);
   return `<xdr:oneCellAnchor><xdr:from><xdr:col>${col}</xdr:col><xdr:colOff>${offset}</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>${top}</xdr:rowOff></xdr:from><xdr:ext cx="${XL.marker}" cy="${XL.marker}"/><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlText(`マイルストーン: ${t.name}`)}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${columnX(col) + offset}" y="${rowY(row) + top}"/><a:ext cx="${XL.marker}" cy="${XL.marker}"/></a:xfrm><a:prstGeom prst="diamond"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${c.fill}"/></a:solidFill><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ja-JP"/></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>`;
 }
-/** ワークシートと図形の XML を組み立てる */
-function buildSheet(title) {
-  const { start, count } = calendarRange(), S = SLIDE, book = styleBook(), merges = [], rowsXml = [], shapes = [];
+/** 1つの見え方のワークシートと図形の XML を組み立てる。書式は全シートで共通の book に登録する */
+function buildSheet(title, rows, book) {
+  const { start, count } = calendarRange(), S = SLIDE, merges = [], rowsXml = [], shapes = [];
   const thin = ['thin', S.line], grid = ['thin', S.grid], fy = ['medium', S.fy];
   const cellXml = (ref, st, v) => (v == null || v === '' ? `<c r="${ref}" s="${st}"/>` : `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${xmlText(v)}</t></is></c>`);
   const lastCol = XL.firstCol + count - 1, month = (i) => XL.firstCol + (i - start);
@@ -1487,30 +1537,28 @@ function buildSheet(title) {
     row(n, XL.rowData, cells);
     n++;
   };
-  for (const r of slideRows().flat()) {
-    if (r.group != null) {
-      addRow(`${r.group} (${r.tasks.length}件)`, '', { fill: S.group, bold: true, band: [Math.min(...r.tasks.map((t) => toIndex(t.start))), Math.max(...r.tasks.map((t) => toIndex(t.end)))] });
-      continue;
-    }
-    const shared = isShared(r), first = r.items[0], rowIdx = n - 1, labels = new Map();
-    const mark = shared ? '' : isMilestone(first) ? '◆ ' : first.highlight ? '★ ' : '';
-    for (const t of r.items) {
-      if (isMilestone(t)) {
-        const pos = datePosition(t.date) - start, col = Math.floor(pos);
+  for (const r of rows) {
+    const t = r.t, parent = r.kind !== 'leaf', rowIdx = n - 1, labels = new Map();
+    const opts = { fill: parent && t.level === 1 ? S.group : undefined, bold: parent || t.highlight, indent: t.level > 1 ? (t.level - 1) * 2 : undefined, labels };
+    if (r.kind === 'open') { addRow(rowMark(r) + t.name, periodText(t), { ...opts, band: [toIndex(t.start), toIndex(t.end)] }); continue; }
+    const named = r.kind === 'closed';
+    for (const it of r.items) {
+      if (isMilestone(it)) {
+        const pos = datePosition(it.date) - start, col = Math.floor(pos);
         const offset = Math.max(0, Math.min(XL.monthEmu - XL.marker, Math.round((pos - col) * XL.monthEmu - XL.marker / 2)));
-        const side = milestoneSide(t, r.items);
-        if (side !== 'none') labels.set(start + col + (side === 'left' ? -1 : 1), { text: milestoneNote(t), left: side === 'left' });
-        shapes.push(diamondShape(id++, t, XL.firstCol + col, offset, rowIdx));
+        const side = milestoneSide(it, r.items);
+        if (side !== 'none') labels.set(start + col + (side === 'left' ? -1 : 1), { text: milestoneNote(it), left: side === 'left' });
+        shapes.push(diamondShape(id++, it, XL.firstCol + col, offset, rowIdx));
       } else {
-        shapes.unshift(arrowShape(id++, t, month(toIndex(t.start)), month(toIndex(t.end)) + 1, rowIdx, barCaption(t, shared))); // ◆を矢羽の上に重ねる
+        shapes.unshift(arrowShape(id++, it, month(toIndex(it.start)), month(toIndex(it.end)) + 1, rowIdx, barCaption(it, named))); // ◆を矢羽の上に重ねる
       }
     }
-    addRow(mark + entryName(r), entryPeriod(r), { bold: !shared && first.highlight, indent: r.indented ? 2 : undefined, labels });
+    addRow(rowMark(r) + t.name, periodText(t), opts);
   }
   const cols = `<col min="1" max="1" width="${XL.colTask}" customWidth="1"/><col min="2" max="2" width="${XL.colPeriod}" customWidth="1"/><col min="3" max="${lastCol + 1}" width="${XL.colMonth}" customWidth="1"/>`;
   const sheet = `${XML_HEAD}<worksheet xmlns="${NS_MAIN}" xmlns:r="${NS_REL}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><dimension ref="A1:${columnName(lastCol)}${n - 1}"/><sheetViews><sheetView showGridLines="0" workbookViewId="0"><pane xSplit="2" ySplit="5" topLeftCell="C6" activePane="bottomRight" state="frozen"/><selection pane="bottomRight" activeCell="C6" sqref="C6"/></sheetView></sheetViews><sheetFormatPr defaultRowHeight="18"/><cols>${cols}</cols><sheetData>${rowsXml.join('')}</sheetData><mergeCells count="${merges.length}">${merges.map((m) => `<mergeCell ref="${m}"/>`).join('')}</mergeCells><pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/>${shapes.length ? '<drawing r:id="rId1"/>' : ''}</worksheet>`;
   const drawing = `${XML_HEAD}<xdr:wsDr xmlns:xdr="${NS_DRAW}" xmlns:a="${NS_A}">${shapes.join('')}</xdr:wsDr>`;
-  return { sheet, drawing, styles: book.xml() };
+  return { sheet, drawing, hasShapes: shapes.length > 0 };
 }
 /* ZIP はブラウザ標準の圧縮機能で作る */
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
@@ -1542,22 +1590,28 @@ async function buildZip(files) {
 async function exportXlsx() {
   if (!state.tasks.length) { toast('出力するタスクがありません'); return; }
   const title = (state.fileName || 'スケジュール').replace(/\.json$/i, '');
-  const { sheet, drawing, styles } = buildSheet(title);
+  const views = exportViews(), book = styleBook();
+  // 階層ごとの見え方を別のシートにする。階層が1つだけなら従来どおり1シート
+  const sheets = views.map((v) => ({ name: views.length > 1 ? v.name : XL.sheet, ...buildSheet(views.length > 1 ? `${title}(${v.name})` : title, v.rows, book) }));
   const ct = 'application/vnd.openxmlformats-officedocument';
-  const blob = await buildZip([
-    ['[Content_Types].xml', `${XML_HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ct}.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${ct}.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${ct}.spreadsheetml.styles+xml"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="${ct}.drawing+xml"/></Types>`],
+  const files = [
+    ['[Content_Types].xml', `${XML_HEAD}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${ct}.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="${ct}.spreadsheetml.styles+xml"/>${sheets.map((s, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="${ct}.spreadsheetml.worksheet+xml"/>${s.hasShapes ? `<Override PartName="/xl/drawings/drawing${i + 1}.xml" ContentType="${ct}.drawing+xml"/>` : ''}`).join('')}</Types>`],
     ['_rels/.rels', `${XML_HEAD}<Relationships xmlns="${NS_PKG}"><Relationship Id="rId1" Type="${NS_REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
-    ['xl/workbook.xml', `${XML_HEAD}<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_REL}"><sheets><sheet name="${XL.sheet}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm.Print_Titles" localSheetId="0">${XL.sheet}!$3:$5</definedName></definedNames></workbook>`],
-    ['xl/_rels/workbook.xml.rels', `${XML_HEAD}<Relationships xmlns="${NS_PKG}"><Relationship Id="rId1" Type="${NS_REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${NS_REL}/styles" Target="styles.xml"/></Relationships>`],
-    ['xl/styles.xml', styles],
-    ['xl/worksheets/sheet1.xml', sheet],
-    ['xl/worksheets/_rels/sheet1.xml.rels', `${XML_HEAD}<Relationships xmlns="${NS_PKG}"><Relationship Id="rId1" Type="${NS_REL}/drawing" Target="../drawings/drawing1.xml"/></Relationships>`],
-    ['xl/drawings/drawing1.xml', drawing],
-  ]);
+    ['xl/workbook.xml', `${XML_HEAD}<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_REL}"><sheets>${sheets.map((s, i) => `<sheet name="${xmlText(s.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets><definedNames>${sheets.map((s, i) => `<definedName name="_xlnm.Print_Titles" localSheetId="${i}">'${xmlText(s.name)}'!$3:$5</definedName>`).join('')}</definedNames></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `${XML_HEAD}<Relationships xmlns="${NS_PKG}">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${NS_REL}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="${NS_REL}/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', book.xml()],
+  ];
+  sheets.forEach((s, i) => {
+    files.push([`xl/worksheets/sheet${i + 1}.xml`, s.sheet]);
+    if (!s.hasShapes) return;
+    files.push([`xl/worksheets/_rels/sheet${i + 1}.xml.rels`, `${XML_HEAD}<Relationships xmlns="${NS_PKG}"><Relationship Id="rId1" Type="${NS_REL}/drawing" Target="../drawings/drawing${i + 1}.xml"/></Relationships>`]);
+    files.push([`xl/drawings/drawing${i + 1}.xml`, s.drawing]);
+  });
+  const blob = await buildZip(files);
   const a = el('a'); a.href = URL.createObjectURL(blob); a.download = `${title}.xlsx`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  flashExported(`${a.download} を出力しました`);
+  flashExported(`${a.download} を出力しました${sheets.length > 1 ? `(${sheets.length} シート)` : ''}`);
 }
 function flashExported(text) {
   showStatus('saved', text);
@@ -1587,15 +1641,10 @@ $('#fileInput').onchange = guard(async (e) => {
   const f = e.target.files[0];
   if (f) loaded(await f.text(), f.name, null, null);
 });
-$('#fGroup').onchange = () => { syncNewGroup(); if ($('#fGroup').value === NEW_GROUP) $('#fNew').focus(); };
 $('#fOk').onclick = submitTask;
 $('#fCancel').onclick = () => $('#taskDlg').close();
 $('#fDelete').onclick = () => removeTask(state.editing);
-$('#gOk').onclick = submitGroup;
-$('#gCancel').onclick = () => $('#groupDlg').close();
-$('#gName').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); submitGroup(); }
-});
+document.querySelectorAll('[data-level]').forEach((b) => { b.onclick = () => setViewLevel(+b.dataset.level); });
 $('#taskDlg').addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && e.target.tagName === 'INPUT' && !['checkbox', 'radio'].includes(e.target.type)) { e.preventDefault(); submitTask(); }
 });
