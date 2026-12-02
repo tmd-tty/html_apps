@@ -45,6 +45,7 @@ node markdown-outline.test.mjs  # 1つだけ実行して詳細を見る
 | `markdown-outline.test.mjs` | Markdown Studio のアウトライン |
 | `markdown-folding.test.mjs` | Markdown Studio の見出しの折りたたみ |
 | `html-studio-editor.test.mjs` | HTML Studio のインデント、折り返し、新規作成の名前 |
+| `db-viewer.test.mjs` | DB Viewer の接続、テーブル一覧、列の定義、絞り込み、並べ替え、ページ送り、件数、SQL の実行と SELECT 以外の拒否、CSV 保存、トークンと宛先の確認、古い sqlplus への対応、通信先が自分のサーバーだけであること。sqlplus の代わりに `fixtures/mock-sqlplus.py` を使う。PowerShell(`pwsh`)がない環境では省略する |
 
 Markdown Studio、HTML Studio、PowerPoint 出力、Word 出力のテストは、CDN からライブラリを読み込むので、インターネット接続が必要です。
 

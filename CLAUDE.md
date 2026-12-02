@@ -43,6 +43,16 @@ Markdown Studio に限り、プレビュー内の外部リンクをユーザー�
 - 開けるのは `http`、`https`、`mailto` だけにする
 - `window.open` に `noopener,noreferrer` を付ける
 
+### 例外3: DB Viewer の通信
+
+DB Viewer(`db-viewer/db-viewer.ps1`)に限り、次の通信をしてよい。次をすべて守る。
+
+- sqlplus.exe からデータベースへの接続。接続先は、ユーザーが画面で入力したものだけにする
+- PowerShell が開く画面用のサーバーと Chrome の間の通信。待ち受けは 127.0.0.1 だけにする。起動ごとに作るトークンを `X-Token` ヘッダーで確かめ、Host と Origin が自分以外のリクエストは拒否する
+- 画面の CSP は、上の CSP に `connect-src 'self'` だけを足したものにする。CDN を含め、それ以外の外部への通信はしない
+- 実行できる SQL は、SELECT と WITH で始まる1文だけにする。この確認は PowerShell 側で必ず行う
+- パスワードはファイルにもコマンドラインにも残さない。sqlplus には標準入力で渡す
+
 ### 完成時の確認
 
 アプリの作成・変更後は、次を確認する。
