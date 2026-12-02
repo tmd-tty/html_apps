@@ -930,6 +930,20 @@ editorEl.addEventListener('keydown', (e) => {
 editorEl.addEventListener('blur', () => endEdit(true));
 
 /* ---------- キャンバスの操作 ---------- */
+/** 大きさを変えるときに元の縦横比を保つ。角のつまみは反対の角を、辺のつまみは反対の辺の中央を固定する */
+function keepRatio(handle, o, x1, y1, x2, y2, min) {
+  const r = o.w / o.h, corner = handle.length === 2;
+  let w = x2 - x1, h = y2 - y1;
+  if (corner) { if (w / o.w >= h / o.h) h = w / r; else w = h * r; }
+  else if (handle === 'e' || handle === 'w') h = w / r;
+  else w = h * r;
+  if (w < min) { w = min; h = w / r; }
+  if (h < min) { h = min; w = h * r; }
+  w = Math.round(w); h = Math.round(h);
+  if (corner || handle === 'e' || handle === 'w') { if (handle.includes('w')) x1 = x2 - w; else x2 = x1 + w; } else { x1 = Math.round(o.x + o.w / 2 - w / 2); x2 = x1 + w; }
+  if (corner || handle === 'n' || handle === 's') { if (handle.startsWith('n')) y1 = y2 - h; else y2 = y1 + h; } else { y1 = Math.round(o.y + o.h / 2 - h / 2); y2 = y1 + h; }
+  return { x1, y1, x2, y2 };
+}
 function toWorld(e) { const r = canvas.getBoundingClientRect(), v = view(); return { x: (e.clientX - r.left - v.x) / v.k, y: (e.clientY - r.top - v.y) / v.k }; }
 const hitNode = (target) => { const g = target.closest && target.closest('[data-node]'); return g ? g.dataset.node : null; };
 const hitEdge = (target) => { const g = target.closest && target.closest('[data-edge]'); return g ? g.dataset.edge : null; };
@@ -956,9 +970,11 @@ function initCanvas() {
     if (nid) {
       // グループに入っている図形は、グループ全体を選ぶ。枠の中にあるだけの図形は選ばない
       const mates = groupMates(t.doc, nodeById(t.doc, nid)).map((n) => n.id);
-      if (e.shiftKey) { if (t.sel.has(nid)) mates.forEach((id) => t.sel.delete(id)); else mates.forEach((id) => t.sel.add(id)); } else if (!t.sel.has(nid)) t.sel = new Set(mates);
+      // Shift で選択済みの図形を押したときは、動かさずに離したときだけ選択から外す(Shift を押したまま移動できるように)
+      let unselect = null;
+      if (e.shiftKey) { if (t.sel.has(nid)) unselect = mates; else mates.forEach((id) => t.sel.add(id)); } else if (!t.sel.has(nid)) t.sel = new Set(mates);
       const moving = t.doc.nodes.filter((n) => t.sel.has(n.id));
-      t.drag = { kind: 'move', start: p, orig: moving.map((n) => ({ n, x: n.x, y: n.y })), moved: false };
+      t.drag = { kind: 'move', start: p, orig: moving.map((n) => ({ n, x: n.x, y: n.y })), moved: false, unselect };
       canvas.setPointerCapture(e.pointerId); renderCanvas(); return;
     }
     if (eid) { if (e.shiftKey) { if (t.sel.has(eid)) t.sel.delete(eid); else t.sel.add(eid); } else t.sel = new Set([eid]); renderCanvas(); return; }
@@ -986,6 +1002,7 @@ function initCanvas() {
       let dx = p.x - d.start.x, dy = p.y - d.start.y;
       if (!d.moved && Math.hypot(dx * view().k, dy * view().k) < 3) return;
       d.moved = true;
+      if (e.shiftKey) { if (Math.abs(dx) >= Math.abs(dy)) dy = 0; else dx = 0; } // Shift で水平か垂直だけに動かす
       if (snap && d.orig.length) { const o = d.orig[0]; dx = snapV(o.x + dx) - o.x; dy = snapV(o.y + dy) - o.y; }
       for (const o of d.orig) { o.n.x = Math.round(o.x + dx); o.n.y = Math.round(o.y + dy); }
       renderCanvas(); return;
@@ -997,6 +1014,7 @@ function initCanvas() {
       if (d.handle.includes('e')) x2 = Math.max(snapV(p.x, snap), x1 + MIN);
       if (d.handle.startsWith('n')) y1 = Math.min(snapV(p.y, snap), y2 - MIN);
       if (d.handle.startsWith('s')) y2 = Math.max(snapV(p.y, snap), y1 + MIN);
+      if (e.shiftKey) ({ x1, y1, x2, y2 } = keepRatio(d.handle, o, x1, y1, x2, y2, MIN)); // Shift で縦横の比率を保つ
       Object.assign(n, { x: x1, y: y1, w: x2 - x1, h: y2 - y1 });
       d.moved = true; renderCanvas(); return;
     }
@@ -1034,6 +1052,7 @@ function initCanvas() {
       }
     }
     if ((d.kind === 'move' || d.kind === 'resize') && d.moved) { commit(t); return; }
+    if (d.kind === 'move' && d.unselect) d.unselect.forEach((id) => t.sel.delete(id)); // Shift+クリックで選択から外す
     renderCanvas();
     if (e && e.type === 'pointercancel') renderCanvas();
   };
@@ -1689,7 +1708,7 @@ function keyText(k) {
 }
 function openHelp() {
   const t = el('table', 'sc-table');
-  const fixed = [['文字の編集', 'ダブルクリック / Enter'], ['線でつなぐ', '図形の縁の点からドラッグ'], ['複数選択', 'Shift+クリック / 範囲をドラッグ'], ['画面の移動', 'スクロール / Space+ドラッグ'], ['拡大・縮小', `${isMac ? '⌘' : 'Ctrl'}+スクロール`], ['少しずつ動かす', '矢印キー(Shift で10)'], ['コピー / 貼り付け / 切り取り', `${keyText({ mod: 1, code: 'KeyC' })} / ${keyText({ mod: 1, code: 'KeyV' })} / ${keyText({ mod: 1, code: 'KeyX' })}`], ['複製', keyText({ mod: 1, code: 'KeyD' })], ['すべて選択', keyText({ mod: 1, code: 'KeyA' })], ['削除', 'Delete / Backspace']];
+  const fixed = [['文字の編集', 'ダブルクリック / Enter'], ['線でつなぐ', '図形の縁の点からドラッグ'], ['複数選択', 'Shift+クリック / 範囲をドラッグ'], ['画面の移動', 'スクロール / Space+ドラッグ'], ['拡大・縮小', `${isMac ? '⌘' : 'Ctrl'}+スクロール`], ['少しずつ動かす', '矢印キー(Shift で10)'], ['水平・垂直に限って動かす', 'Shift+ドラッグ'], ['縦横比を保って大きさを変える', 'Shift+つまみをドラッグ'], ['コピー / 貼り付け / 切り取り', `${keyText({ mod: 1, code: 'KeyC' })} / ${keyText({ mod: 1, code: 'KeyV' })} / ${keyText({ mod: 1, code: 'KeyX' })}`], ['複製', keyText({ mod: 1, code: 'KeyD' })], ['すべて選択', keyText({ mod: 1, code: 'KeyA' })], ['削除', 'Delete / Backspace']];
   const rows = Object.values(commands).filter((c) => c.key || c.hint).map((c) => [c.label, c.key ? keyText(c.key) : c.hint]).concat(fixed);
   for (const [l, k] of rows) { const tr = el('tr'); tr.append(el('td', '', l)); const td = el('td'); td.append(el('kbd', '', k)); tr.append(td); t.append(tr); }
   const close = openModal({ title: 'ショートカット一覧', body: t, footer: [button('閉じる', 'primary', () => close(null))] });

@@ -131,6 +131,34 @@ const k = await T(() => __d.state.active.view.k);
 await drag({ x: hb.x + hb.width / 2, y: hb.y + hb.height / 2 }, { x: hb.x + hb.width / 2 + 40 * k, y: hb.y + hb.height / 2 + 20 * k });
 d = await doc();
 ok('resize via handle', d.nodes[0].w === 160 && d.nodes[0].h === 80, JSON.stringify(d.nodes[0]));
+// Shift を押しながらの大きさの変更は縦横比を保つ(角も辺も)
+const sdrag = async (handle, dx, dy) => {
+  await page.waitForTimeout(500); // 直前の操作と合わせてダブルクリックとみなされないようにする
+  const h = await (await page.$(`[data-handle="${handle}"]`)).boundingBox(), c = { x: h.x + h.width / 2, y: h.y + h.height / 2 };
+  await page.keyboard.down('Shift'); await drag(c, { x: c.x + dx * k, y: c.y + dy * k }); await page.keyboard.up('Shift');
+};
+const orig0 = (await doc()).nodes[0];
+await sdrag('se', 40, 0);
+d = await doc();
+ok('shift+corner resize keeps ratio', d.nodes[0].w === 200 && d.nodes[0].h === 100 && d.nodes[0].x === orig0.x && d.nodes[0].y === orig0.y, JSON.stringify(d.nodes[0]));
+await page.keyboard.press(`${MOD}+z`);
+await sdrag('e', 40, 0);
+d = await doc();
+ok('shift+edge resize keeps ratio around center', d.nodes[0].w === 200 && d.nodes[0].h === 100 && d.nodes[0].y === orig0.y - 10, JSON.stringify(d.nodes[0]));
+await page.keyboard.press(`${MOD}+z`);
+ok('undo restores size', JSON.stringify((await doc()).nodes[0]) === JSON.stringify(orig0));
+// Shift を押しながらの移動は水平か垂直だけ
+await page.waitForTimeout(500);
+const from = await scr(orig0.x + orig0.w / 2, orig0.y + orig0.h / 2);
+await page.keyboard.down('Shift'); await drag(from, { x: from.x + 50 * k, y: from.y + 20 * k }); await page.keyboard.up('Shift');
+d = await doc();
+ok('shift+drag moves horizontally only', d.nodes[0].x === orig0.x + 50 && d.nodes[0].y === orig0.y && (await T(() => __d.state.active.sel.size)) === 1, JSON.stringify(d.nodes[0]));
+await page.keyboard.press(`${MOD}+z`);
+// Shift+クリック(動かさない)は、これまでどおり選択から外す
+await page.waitForTimeout(500);
+await page.keyboard.down('Shift'); await page.mouse.click(from.x, from.y); await page.keyboard.up('Shift');
+ok('shift+click still deselects', await T(() => __d.state.active.sel.size === 0));
+d = await doc();
 
 // ---- 線でつなぐ ----
 const a = d.nodes[0], b = d.nodes[1];
