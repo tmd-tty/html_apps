@@ -379,7 +379,7 @@ function barLanes(items) {
   return new Map([...lanes].map(([t, lane]) => [t, { lane, k: ends.length }]));
 }
 /* 画面では矢羽の高さを変えずに段ごとに下へずらし、収まらなければ行を高くする */
-const LANE_TOP = 3, LANE_STEP = 14, BAR_H = 23;
+const LANE_TOP = 3, LANE_STEP = 17, BAR_H = 23;
 const laneRowHeight = (k) => LANE_TOP * 2 + BAR_H + LANE_STEP * (k - 1) + 1;
 /** 出力用。行の高さ H の中で、段ごとに下へずらした矢羽の上端と高さ。行の高さはそろえたまま、段が多いほど矢羽を低くする */
 function laneBox(lane, k, H) {
@@ -1545,20 +1545,28 @@ function columnX(col) {
   const lead = (XL.colTask + XL.colPeriod) * COL_CHAR_PX * PX_EMU;
   return lead + (col - XL.firstCol) * xlMonthEmu();
 }
-function rowY(row) { return XL.rowHeights.reduce((a, h) => a + h * PT_EMU, 0) + (row - XL.rowHeights.length) * XL.rowEmu; }
+/* 段に分けた行は高くする。xlTall は 行番号(0 から) → 普段より高い分(EMU)。図形の座標の計算に使う */
+let xlTall = new Map();
+const XL_BAR_H = XL.rowEmu - XL.barTop * 2, XL_LANE_STEP = Math.round(XL_BAR_H * LANE_STEP / BAR_H); // ずらす幅は画面と同じ割合
+const xlRowEmu = (row) => XL.rowEmu + (xlTall.get(row) || 0);
+function rowY(row) {
+  let y = XL.rowHeights.reduce((a, h) => a + h * PT_EMU, 0) + (row - XL.rowHeights.length) * XL.rowEmu;
+  for (const [r, extra] of xlTall) if (r < row) y += extra;
+  return y;
+}
 function arrowShape(id, t, fromCol, toCol, row, label, lane) {
-  const c = itemColors(t), b = lane && lane.k > 1 ? laneBox(lane.lane, lane.k, XL.rowEmu) : null;
-  const top = b ? Math.round(b.top) : XL.barTop, bottom = b ? Math.round(b.top + b.height) : XL.rowEmu - XL.barTop;
+  const c = itemColors(t), top = XL.barTop + (lane && lane.k > 1 ? XL_LANE_STEP * lane.lane : 0), bottom = top + XL_BAR_H; // 矢羽の大きさは変えない
   const anchor = (col, off) => `<xdr:col>${col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>${off}</xdr:rowOff>`;
   const text = label ? `<a:r><a:rPr lang="ja-JP" sz="800" b="1"><a:solidFill><a:srgbClr val="${c.text}"/></a:solidFill><a:latin typeface="${XL.font}"/><a:ea typeface="${XL.font}"/></a:rPr><a:t>${xmlText(label)}</a:t></a:r>` : `<a:endParaRPr lang="ja-JP" sz="800"/>`;
   return `<xdr:twoCellAnchor><xdr:from>${anchor(fromCol, top)}</xdr:from><xdr:to>${anchor(toCol, bottom)}</xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlText(`バー: ${t.name}`)}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${columnX(fromCol)}" y="${rowY(row) + top}"/><a:ext cx="${(toCol - fromCol) * xlMonthEmu()}" cy="${bottom - top}"/></a:xfrm><a:prstGeom prst="homePlate"><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val="${c.fill}"/></a:solidFill><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip" wrap="none" lIns="85725" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="l"/>${text}</a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>`;
 }
 function diamondShape(id, t, col, offset, row) {
-  const c = itemColors(t), top = Math.round((XL.rowEmu - XL.marker) / 2);
+  const c = itemColors(t), top = Math.round((xlRowEmu(row) - XL.marker) / 2); // 高くした行でも上下の中央に置く
   return `<xdr:oneCellAnchor><xdr:from><xdr:col>${col}</xdr:col><xdr:colOff>${offset}</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>${top}</xdr:rowOff></xdr:from><xdr:ext cx="${XL.marker}" cy="${XL.marker}"/><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlText(`マイルストーン: ${t.name}`)}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${columnX(col) + offset}" y="${rowY(row) + top}"/><a:ext cx="${XL.marker}" cy="${XL.marker}"/></a:xfrm><a:prstGeom prst="diamond"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${c.fill}"/></a:solidFill><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ja-JP"/></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>`;
 }
 /** 1つの見え方のワークシートと図形の XML を組み立てる。書式は全シートで共通の book に登録する */
 function buildSheet(title, rows, book) {
+  xlTall = new Map(); // 行の高さはシートごと
   const { start, count } = calendarRange(), S = SLIDE, merges = [], rowsXml = [], shapes = [];
   const thin = ['thin', S.line], grid = ['thin', S.grid], fy = ['medium', S.fy];
   const cellXml = (ref, st, v) => (v == null || v === '' ? `<c r="${ref}" s="${st}"/>` : `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${xmlText(v)}</t></is></c>`);
@@ -1605,7 +1613,7 @@ function buildSheet(title, rows, book) {
       const label = opts.labels && opts.labels.get(i);
       cells.push([month(i), book.xf({ ...base, fill: on ? XL.summary : fill, left: leftEdge(i), right: rightEdge(i), size: label ? 8 : 10, color: label ? S.muted : S.ink, align: label && label.left ? 'right' : undefined }), label ? label.text : '']);
     }
-    row(n, XL.rowData, cells);
+    row(n, opts.height || XL.rowData, cells);
     n++;
   };
   for (const r of rows) {
@@ -1613,6 +1621,8 @@ function buildSheet(title, rows, book) {
     const opts = { fill: parent && t.level === 1 ? S.group : undefined, bold: parent || t.highlight, indent: t.level > 1 ? (t.level - 1) * 2 : undefined, labels };
     if (r.kind === 'open') { addRow(rowMark(r) + t.name, periodText(t), { ...opts, band: [toIndex(t.start), toIndex(t.end)] }); continue; }
     const named = r.kind === 'closed', lanes = named ? barLanes(r.items) : new Map();
+    const k = Math.max(1, ...[...lanes.values()].map((x) => x.k));
+    if (k > 1) { xlTall.set(rowIdx, XL_LANE_STEP * (k - 1)); opts.height = Math.round((XL.rowEmu + XL_LANE_STEP * (k - 1)) / PT_EMU * 100) / 100; }
     for (const it of r.items) {
       if (isMilestone(it)) {
         const pos = datePosition(it.date) - start, col = Math.floor(pos);

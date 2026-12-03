@@ -108,14 +108,19 @@ ok('screen: overlapping bars shifted down by lane', tp('二段', '後')[1] > tp(
 ok('screen: a later bar that fits goes back to the top lane', tp('二段', '離れ')[1] === tp('二段', '前')[1]);
 const rowH = await page.$$eval('tbody tr', (rs) => Object.fromEntries(rs.map((r) => [r.querySelector('.name').textContent, Math.round(r.getBoundingClientRect().height)])));
 ok('screen: three lanes keep the normal bar height and make the row taller', tp('三段', 'x')[1] < tp('三段', 'y')[1] && tp('三段', 'y')[1] < tp('三段', 'z')[1] && ['x', 'y', 'z'].every((n) => tp('三段', n)[2] === 23) && rowH['三段'] > 38 && tp('三段', 'z')[1] + 23 <= rowH['三段'], JSON.stringify([tops['三段'], rowH['三段']]));
-ok('screen: lanes shifted by 14px, rows grow to fit', tp('二段', '後')[1] - tp('二段', '前')[1] === 14 && tp('二段', '後')[2] === 23 && rowH['二段'] === 44 && rowH['三段'] === 58 && rowH['重ならない'] === 38, JSON.stringify(rowH));
+ok('screen: lanes shifted by 17px, rows grow to fit', tp('二段', '後')[1] - tp('二段', '前')[1] === 17 && tp('二段', '後')[2] === 23 && rowH['二段'] === 47 && rowH['三段'] === 64 && rowH['重ならない'] === 38, JSON.stringify(rowH));
 ok('screen: rows without overlap keep the normal position', tp('重ならない', 'p')[1] === tp('重ならない', 'q')[1] && tp('重ならない', 'p')[2] === 23, JSON.stringify(tops['重ならない']));
 const pl2 = await dl('#pptx', 'lanes.pptx');
 const ls = shapes(pl2[slides(pl2)[0]]), sy = (n) => ls.find((x) => x.name === `バー: ${n}`);
 ok('pptx: overlapping bars shifted, others aligned', sy('後').y > sy('前').y && sy('前').cy === sy('後').cy && sy('離れ').y === sy('前').y && sy('p').y === sy('q').y && sy('z').y > sy('y').y, JSON.stringify(['前', '後', 'p', 'q'].map((n) => [n, sy(n).y, sy(n).cy])));
 const xl2 = await dl('#xlsx', 'lanes.xlsx');
 const off = (n) => { const a = xl2['xl/drawings/drawing1.xml'].split(/<xdr:twoCellAnchor>/).find((x) => x.includes(`name="バー: ${n}"`)) || ''; return [...a.matchAll(/<xdr:rowOff>(\d+)<\/xdr:rowOff>/g)].map((m) => +m[1]); };
-ok('xlsx: overlapping bars anchored lower in the row', off('後')[0] > off('前')[0] && off('後')[1] <= 266700 && off('p').join() === off('q').join() && off('p')[0] === 40000, JSON.stringify([off('前'), off('後'), off('p')]));
+ok('xlsx: overlapping bars anchored lower in the row', off('後')[0] > off('前')[0] && off('p').join() === off('q').join() && off('p')[0] === 40000, JSON.stringify([off('前'), off('後'), off('p')]));
+ok('xlsx: bars keep their normal size', ['前', '後', 'x', 'y', 'z', 'p'].every((n) => off(n)[1] - off(n)[0] === 186700), JSON.stringify(['前', '後', 'z'].map(off)));
+const ht = (r) => +((xl2['xl/worksheets/sheet1.xml'].match(new RegExp(`<row r="${r}" ht="([\\d.]+)"`)) || [])[1]);
+ok('xlsx: rows with lanes are taller, others unchanged', ht(6) > 21 && ht(7) > ht(6) && ht(8) === 21 && off('後')[1] <= ht(6) * 12700 && off('z')[1] <= ht(7) * 12700, `${ht(6)} ${ht(7)} ${ht(8)}`);
+const yOf = (n) => +((xl2['xl/drawings/drawing1.xml'].split(/<xdr:twoCellAnchor>/).find((x) => x.includes(`name="バー: ${n}"`)) || '').match(/<a:off x="\d+" y="(\d+)"/) || [])[1];
+ok('xlsx: shape coordinates follow taller rows', Math.abs(yOf('x') - yOf('前') - ht(6) * 12700) < 200 && Math.abs(yOf('p') - yOf('x') - ht(7) * 12700) < 200, `${yOf('前')} ${yOf('x')} ${yOf('p')}`);
 
 // ---- 矢羽の文字は画面と同じく左寄せ ----
 const barSp = (xml, n) => (xml.match(new RegExp(`<p:sp>(?:(?!</p:sp>)[\\s\\S])*name="バー: ${n}"[\\s\\S]*?</p:sp>`)) || [''])[0];
