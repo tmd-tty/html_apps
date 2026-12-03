@@ -364,19 +364,27 @@ function milestoneSide(t, rowItems) {
 /** 矢羽の中の文字。折りたたんだ行では、どの子かが分かるよう名前を出す */
 const barCaption = (t, named) => (named ? t.name : barLabel(toIndex(t.start), toIndex(t.end)));
 /**
- * 折りたたんだ行で期間が重なる矢羽とマイルストーンを段に分ける。開始の早い順に、空いているいちばん上の段へ置く。
- * マイルストーンは日付の月を占めるものとして扱う。返す Map は 項目 → { lane: 段の番号, k: 段の数 }。重ならなければ k は 1
+ * 折りたたんだ行の矢羽とマイルストーンを段に分ける。マイルストーンは常に上の段にまとめ、矢羽はその下に置く。
+ * どちらも開始の早い順に、空いているいちばん上の段へ置く。マイルストーンは名前の文字の幅も占めるものとして扱う。
+ * 返す Map は 項目 → { lane: 段の番号, k: 段の数 }。段が1つなら k は 1
  */
 function barLanes(items) {
-  const bars = items.slice().sort((a, b) => toIndex(a.start) - toIndex(b.start) || isMilestone(a) - isMilestone(b) || toIndex(a.end) - toIndex(b.end));
-  const ends = [], lanes = new Map();
-  for (const t of bars) {
-    let lane = ends.findIndex((e) => e < toIndex(t.start));
-    if (lane < 0) { lane = ends.length; ends.push(0); }
-    ends[lane] = toIndex(t.end);
-    lanes.set(t, lane);
-  }
-  return new Map([...lanes].map(([t, lane]) => [t, { lane, k: ends.length }]));
+  const place = (list, span, base, out) => {
+    const ends = [];
+    for (const t of list.sort((a, b) => span(a)[0] - span(b)[0] || span(a)[1] - span(b)[1])) {
+      const [s, e] = span(t);
+      let lane = ends.findIndex((x) => x < s);
+      if (lane < 0) { lane = ends.length; ends.push(0); }
+      ends[lane] = e;
+      out.set(t, base + lane);
+    }
+    return ends.length;
+  };
+  const lanes = new Map();
+  const msNote = (t) => { const pos = datePosition(t.date); return [pos - 0.2, pos + 0.2 + [...milestoneNote(t)].reduce((a, c) => a + (/[\x00-\xff]/.test(c) ? 6 : 11), 0) / 72]; };
+  const m = place(items.filter(isMilestone), msNote, 0, lanes);
+  const b = place(items.filter((x) => !isMilestone(x)), (t) => [toIndex(t.start), toIndex(t.end) + 0.999], m, lanes);
+  return new Map([...lanes].map(([t, lane]) => [t, { lane, k: m + b }]));
 }
 /* 画面では矢羽の高さを変えずに段ごとに下へずらし、収まらなければ行を高くする */
 const LANE_TOP = 3, LANE_STEP = 21, BAR_H = 23, MS_SIZE = 19;

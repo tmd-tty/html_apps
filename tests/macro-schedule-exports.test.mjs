@@ -122,24 +122,26 @@ ok('xlsx: rows with lanes are taller, others unchanged', ht(6) > 21 && ht(7) > h
 const yOf = (n) => +((xl2['xl/drawings/drawing1.xml'].split(/<xdr:twoCellAnchor>/).find((x) => x.includes(`name="バー: ${n}"`)) || '').match(/<a:off x="\d+" y="(\d+)"/) || [])[1];
 ok('xlsx: shape coordinates follow taller rows', Math.abs(yOf('x') - yOf('前') - ht(6) * 12700) < 200 && Math.abs(yOf('p') - yOf('x') - ht(7) * 12700) < 200, `${yOf('前')} ${yOf('x')} ${yOf('p')}`);
 
-// ---- マイルストーンも矢羽と同じく段に分ける ----
+// ---- マイルストーンは、折りたたんだ行の中で常に上の段に置く ----
 await open('mslanes.json', [
-  T(1, '節目あり', '2026-04', '2026-09', { collapsed: true }), T(2, '作業', '2026-04', '2026-06'), M(2, '途中', '2026-05-15'), M(2, '後で', '2026-08-10'),
-  T(1, '節目のみ', '2026-04', '2026-09', { collapsed: true }), T(2, '先', '2026-04', '2026-05'), M(2, '離れた節目', '2026-08-10'),
+  T(1, '節目あり', '2026-04', '2026-09', { collapsed: true }), T(2, '作業', '2026-04', '2026-06'), T(2, '次の作業', '2026-05', '2026-07'), M(2, '途中', '2026-05-15'), M(2, '後で', '2026-08-10'), M(2, '近い', '2026-05-20'),
+  T(1, '節目と矢羽', '2026-04', '2026-09', { collapsed: true }), T(2, '先', '2026-04', '2026-05'), M(2, '離れた節目', '2026-08-10'),
+  T(1, '節目だけ', '2026-04', '2026-09', { collapsed: true }), M(2, 'ひとつ', '2026-06-10'), M(2, 'ふたつ', '2026-09-10'),
 ]);
 const msInfo = await page.$$eval('tbody tr', (rs) => Object.fromEntries(rs.map((r) => [r.querySelector('.name').textContent, { h: Math.round(r.getBoundingClientRect().height), items: [...r.querySelectorAll('.bar, .ms')].map((b) => [b.classList.contains('ms') ? b.title.split(':')[0] : b.textContent, Math.round(b.getBoundingClientRect().top - r.getBoundingClientRect().top)]), labels: [...r.querySelectorAll('.ms-label')].map((l) => [l.textContent, Math.round(l.getBoundingClientRect().top - r.getBoundingClientRect().top), l.hidden]) }])));
-const mi = (row, n) => msInfo[row].items.find((x) => x[0] === n);
-ok('screen: milestone inside an arrow moves to the next lane', mi('節目あり', '途中')[1] > mi('節目あり', '作業')[1] + 15 && msInfo['節目あり'].h === 51, JSON.stringify(msInfo['節目あり']));
-ok('screen: milestone that fits stays in the top lane', mi('節目あり', '後で')[1] < 15, JSON.stringify(mi('節目あり', '後で')));
-ok('screen: milestone name follows its lane', msInfo['節目あり'].labels.find((l) => l[0].includes('途中'))[1] > 15 && !msInfo['節目あり'].labels.find((l) => l[0].includes('途中'))[2], JSON.stringify(msInfo['節目あり'].labels));
-ok('screen: rows without overlap keep milestones centered', msInfo['節目のみ'].h === 38 && mi('節目のみ', '離れた節目')[1] === 9, JSON.stringify(msInfo['節目のみ']));
+const mi = (row, n) => msInfo[row].items.find((x) => x[0] === n)[1];
+ok('screen: milestones on the top lanes, arrows below', mi('節目あり', '途中') < mi('節目あり', '作業') && mi('節目あり', '後で') === mi('節目あり', '途中') && mi('節目あり', '作業') < mi('節目あり', '次の作業'), JSON.stringify(msInfo['節目あり']));
+ok('screen: milestones whose names would collide take separate lanes', mi('節目あり', '近い') > mi('節目あり', '途中') && mi('節目あり', '近い') < mi('節目あり', '作業') && msInfo['節目あり'].h === 3 * 2 + 23 + 21 * 3 + 1, JSON.stringify(msInfo['節目あり']));
+ok('screen: milestone names follow their lane', msInfo['節目あり'].labels.every((l) => !l[2]) && msInfo['節目あり'].labels.find((l) => l[0].includes('近い'))[1] > msInfo['節目あり'].labels.find((l) => l[0].includes('途中'))[1], JSON.stringify(msInfo['節目あり'].labels));
+ok('screen: milestone that does not overlap still goes above the arrow', mi('節目と矢羽', '離れた節目') < mi('節目と矢羽', '先') && msInfo['節目と矢羽'].h === 51, JSON.stringify(msInfo['節目と矢羽']));
+ok('screen: a row of milestones only stays one lane, centered', msInfo['節目だけ'].h === 38 && mi('節目だけ', 'ひとつ') === 9 && mi('節目だけ', 'ふたつ') === 9, JSON.stringify(msInfo['節目だけ']));
 const pm = await dl('#pptx', 'mslanes.pptx'), pms = shapes(pm[slides(pm)[0]]), pf = (n) => pms.find((x) => x.name === n);
-ok('pptx: milestone in its own lane, name aligned with it', pf('マイルストーン: 途中').y > pf('バー: 作業').y && Math.abs((pf('マイルストーン名: 途中').y + pf('マイルストーン名: 途中').cy / 2) - (pf('マイルストーン: 途中').y + pf('マイルストーン: 途中').cy / 2)) < 20000 && pf('マイルストーン: 後で').y < pf('マイルストーン: 途中').y, JSON.stringify(['バー: 作業', 'マイルストーン: 途中', 'マイルストーン名: 途中'].map((n) => [n, pf(n).y, pf(n).cy])));
-const xm2 = await dl('#xlsx', 'mslanes.xlsx'), dm = xm2['xl/drawings/drawing1.xml'];
+ok('pptx: milestones above arrows, names aligned with them', pf('マイルストーン: 途中').y < pf('バー: 作業').y && pf('マイルストーン: 後で').y === pf('マイルストーン: 途中').y && Math.abs((pf('マイルストーン名: 途中').y + pf('マイルストーン名: 途中').cy / 2) - (pf('マイルストーン: 途中').y + pf('マイルストーン: 途中').cy / 2)) < 20000, JSON.stringify(['バー: 作業', 'マイルストーン: 途中', 'マイルストーン名: 途中'].map((n) => [n, pf(n).y, pf(n).cy])));
+const xm2 = await dl('#xlsx', 'mslanes.xlsx'), dm = xm2['xl/drawings/drawing1.xml'], sm = xm2['xl/worksheets/sheet1.xml'];
 const one = (n) => dm.split(/<xdr:(?:one|two)CellAnchor>/).find((x) => x.includes(`name="${n}"`)) || '';
 const rOff = (n) => +(one(n).match(/<xdr:rowOff>(\d+)<\/xdr:rowOff>/) || [])[1];
-ok('xlsx: milestone in its own lane with a text box name at the same height', rOff('マイルストーン: 途中') > rOff('マイルストーン: 後で') && one('マイルストーン名: 途中').includes('<a:t>5/15 途中</a:t>') && rOff('マイルストーン名: 途中') === 40000 + Math.round(186700 * 21 / 23) && !xm2['xl/worksheets/sheet1.xml'].includes('5/15 途中'), JSON.stringify([rOff('マイルストーン: 途中'), rOff('マイルストーン: 後で'), rOff('マイルストーン名: 途中')]));
-ok('xlsx: rows without lanes keep milestone names in cells', xm2['xl/worksheets/sheet1.xml'].includes('8/10 離れた節目') && !dm.includes('マイルストーン名: 離れた節目'));
+ok('xlsx: milestones on the top lane with text box names at the same height, arrows below', rOff('マイルストーン: 途中') < rOff('バー: 作業') && rOff('マイルストーン名: 途中') === 40000 && one('マイルストーン名: 途中').includes('<a:t>5/15 途中</a:t>') && !sm.includes('5/15 途中'), JSON.stringify([rOff('マイルストーン: 途中'), rOff('バー: 作業'), rOff('マイルストーン名: 途中')]));
+ok('xlsx: a row of milestones only keeps names in cells', sm.includes('6/10 ひとつ') && !dm.includes('マイルストーン名: ひとつ'));
 
 // ---- 矢羽の文字は画面と同じく左寄せ ----
 const barSp = (xml, n) => (xml.match(new RegExp(`<p:sp>(?:(?!</p:sp>)[\\s\\S])*name="バー: ${n}"[\\s\\S]*?</p:sp>`)) || [''])[0];
