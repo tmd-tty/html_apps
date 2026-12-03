@@ -108,7 +108,7 @@ ok('screen: overlapping bars shifted down by lane', tp('二段', '後')[1] > tp(
 ok('screen: a later bar that fits goes back to the top lane', tp('二段', '離れ')[1] === tp('二段', '前')[1]);
 const rowH = await page.$$eval('tbody tr', (rs) => Object.fromEntries(rs.map((r) => [r.querySelector('.name').textContent, Math.round(r.getBoundingClientRect().height)])));
 ok('screen: three lanes keep the normal bar height and make the row taller', tp('三段', 'x')[1] < tp('三段', 'y')[1] && tp('三段', 'y')[1] < tp('三段', 'z')[1] && ['x', 'y', 'z'].every((n) => tp('三段', n)[2] === 23) && rowH['三段'] > 38 && tp('三段', 'z')[1] + 23 <= rowH['三段'], JSON.stringify([tops['三段'], rowH['三段']]));
-ok('screen: lanes shifted by 17px, rows grow to fit', tp('二段', '後')[1] - tp('二段', '前')[1] === 17 && tp('二段', '後')[2] === 23 && rowH['二段'] === 47 && rowH['三段'] === 64 && rowH['重ならない'] === 38, JSON.stringify(rowH));
+ok('screen: lanes shifted by 20px, rows grow to fit', tp('二段', '後')[1] - tp('二段', '前')[1] === 20 && tp('二段', '後')[2] === 23 && rowH['二段'] === 50 && rowH['三段'] === 70 && rowH['重ならない'] === 38, JSON.stringify(rowH));
 ok('screen: rows without overlap keep the normal position', tp('重ならない', 'p')[1] === tp('重ならない', 'q')[1] && tp('重ならない', 'p')[2] === 23, JSON.stringify(tops['重ならない']));
 const pl2 = await dl('#pptx', 'lanes.pptx');
 const ls = shapes(pl2[slides(pl2)[0]]), sy = (n) => ls.find((x) => x.name === `バー: ${n}`);
