@@ -378,12 +378,12 @@ function barLanes(items) {
   }
   return new Map([...lanes].map(([t, lane]) => [t, { lane, k: ends.length }]));
 }
-/* 画面では矢羽の高さを変えずに段ごとに下へずらし、3段以上で収まらなければ行を高くする */
-const LANE_TOP = 3, LANE_STEP = 8, BAR_H = 23;
+/* 画面では矢羽の高さを変えずに段ごとに下へずらし、収まらなければ行を高くする */
+const LANE_TOP = 3, LANE_STEP = 14, BAR_H = 23;
 const laneRowHeight = (k) => LANE_TOP * 2 + BAR_H + LANE_STEP * (k - 1) + 1;
-/** 出力用。行の高さ H の中で、段ごとに少しずつ下へずらした矢羽の上端と高さ。2段ならほぼ元の高さのまま上下にずらす */
+/** 出力用。行の高さ H の中で、段ごとに下へずらした矢羽の上端と高さ。行の高さはそろえたまま、段が多いほど矢羽を低くする */
 function laneBox(lane, k, H) {
-  const m = H * 0.08, avail = H - m * 2, d = Math.min(avail * 0.26, (avail * 0.45) / (k - 1));
+  const m = H * 0.08, avail = H - m * 2, d = Math.min(avail * 0.4, (avail * 0.6) / (k - 1));
   return { top: m + d * lane, height: avail - d * (k - 1) };
 }
 function headerCell(text, span, cls) {
