@@ -117,6 +117,13 @@ const xl2 = await dl('#xlsx', 'lanes.xlsx');
 const off = (n) => { const a = xl2['xl/drawings/drawing1.xml'].split(/<xdr:twoCellAnchor>/).find((x) => x.includes(`name="バー: ${n}"`)) || ''; return [...a.matchAll(/<xdr:rowOff>(\d+)<\/xdr:rowOff>/g)].map((m) => +m[1]); };
 ok('xlsx: overlapping bars anchored lower in the row', off('後')[0] > off('前')[0] && off('後')[1] <= 266700 && off('p').join() === off('q').join() && off('p')[0] === 40000, JSON.stringify([off('前'), off('後'), off('p')]));
 
+// ---- 矢羽の文字は画面と同じく左寄せ ----
+const barSp = (xml, n) => (xml.match(new RegExp(`<p:sp>(?:(?!</p:sp>)[\\s\\S])*name="バー: ${n}"[\\s\\S]*?</p:sp>`)) || [''])[0];
+const pb = barSp(pl2[slides(pl2)[0]], '前');
+ok('pptx bar caption left-aligned with left inset', /<a:pPr[^>]*algn="l"/.test(pb) && /lIns="(\d+)"/.test(pb) && +pb.match(/lIns="(\d+)"/)[1] > 50000 && !/rIns="[1-9]/.test(pb), pb.slice(0, 600));
+const xa = xl2['xl/drawings/drawing1.xml'].split(/<xdr:twoCellAnchor>/).find((x) => x.includes('name="バー: 前"')) || '';
+ok('xlsx bar caption left-aligned with left inset', xa.includes('<a:pPr algn="l"/>') && xa.includes('lIns="85725"') && !xa.includes('algn="ctr"'));
+
 console.log('errors', errs);
 console.log(`\n${pass} passed, ${fail} failed`);
 await browser.close().catch(() => {});

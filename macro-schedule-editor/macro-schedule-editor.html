@@ -1438,7 +1438,7 @@ function drawSlide(pres, slide, rows, page, pages, title, rowH) {
       const s = toIndex(it.start), months = toIndex(it.end) - s + 1, w = months * mw - 0.04, caption = barCaption(it, named);
       const lane = lanes.get(it), box = lane && lane.k > 1 ? laneBox(lane.lane, lane.k, rowH) : { top: 0.04, height: rowH - 0.08 };
       const o = { shape: shapes.PENTAGON, x: xOf(s) + 0.02, y: y + box.top, w, h: box.height, fill: { color }, line: { color, width: 0 }, objectName: `バー: ${it.name}` };
-      if (caption && textWidth(caption, 8) + 0.3 < w) text(caption, { ...o, fontSize: 8, bold: true, color: labelColor, align: 'center' });
+      if (caption && textWidth(caption, 8) + 0.3 < w) text(caption, { ...o, fontSize: 8, bold: true, color: labelColor, align: 'left', margin: [7, 0, 0, 0] }); // 画面と同じく左寄せ
       else slide.addShape(o.shape, o);
     };
     r.items.filter((it) => !isMilestone(it)).forEach(draw);
@@ -1551,7 +1551,7 @@ function arrowShape(id, t, fromCol, toCol, row, label, lane) {
   const top = b ? Math.round(b.top) : XL.barTop, bottom = b ? Math.round(b.top + b.height) : XL.rowEmu - XL.barTop;
   const anchor = (col, off) => `<xdr:col>${col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>${off}</xdr:rowOff>`;
   const text = label ? `<a:r><a:rPr lang="ja-JP" sz="800" b="1"><a:solidFill><a:srgbClr val="${c.text}"/></a:solidFill><a:latin typeface="${XL.font}"/><a:ea typeface="${XL.font}"/></a:rPr><a:t>${xmlText(label)}</a:t></a:r>` : `<a:endParaRPr lang="ja-JP" sz="800"/>`;
-  return `<xdr:twoCellAnchor><xdr:from>${anchor(fromCol, top)}</xdr:from><xdr:to>${anchor(toCol, bottom)}</xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlText(`バー: ${t.name}`)}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${columnX(fromCol)}" y="${rowY(row) + top}"/><a:ext cx="${(toCol - fromCol) * xlMonthEmu()}" cy="${bottom - top}"/></a:xfrm><a:prstGeom prst="homePlate"><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val="${c.fill}"/></a:solidFill><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>${text}</a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>`;
+  return `<xdr:twoCellAnchor><xdr:from>${anchor(fromCol, top)}</xdr:from><xdr:to>${anchor(toCol, bottom)}</xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlText(`バー: ${t.name}`)}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${columnX(fromCol)}" y="${rowY(row) + top}"/><a:ext cx="${(toCol - fromCol) * xlMonthEmu()}" cy="${bottom - top}"/></a:xfrm><a:prstGeom prst="homePlate"><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val="${c.fill}"/></a:solidFill><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip" wrap="none" lIns="85725" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="l"/>${text}</a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>`;
 }
 function diamondShape(id, t, col, offset, row) {
   const c = itemColors(t), top = Math.round((XL.rowEmu - XL.marker) / 2);
