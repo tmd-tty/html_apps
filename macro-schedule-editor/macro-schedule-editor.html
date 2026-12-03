@@ -115,7 +115,7 @@ tr:hover .period,.cell:has(.acts:focus-within) .period{visibility:hidden}
 .bar{user-select:none;-webkit-user-select:none;cursor:grab}
 .bar.moving{filter:brightness(1.25);z-index:1;cursor:grabbing}
 .bar.hi{background:var(--bar-hi);color:var(--on-bar-hi)}
-.ms{position:absolute;top:9px;width:19px;height:19px;padding:0;border:0;background:var(--ms);cursor:grab;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.ms{position:absolute;top:calc((var(--row) - 20px) / 2);width:19px;height:19px;padding:0;border:0;background:var(--ms);cursor:grab;clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
 .ms.hi{background:var(--bar-hi)}
 .ms:hover,.ms:focus-visible{filter:brightness(1.15);outline:0}
 .ms.moving{filter:brightness(1.25);cursor:grabbing}
@@ -378,7 +378,10 @@ function barLanes(items) {
   }
   return new Map([...lanes].map(([t, lane]) => [t, { lane, k: ends.length }]));
 }
-/** 行の高さ H の中で、段ごとに少しずつ下へずらした矢羽の上端と高さ。2段ならほぼ元の高さのまま上下にずらす */
+/* 画面では矢羽の高さを変えずに段ごとに下へずらし、3段以上で収まらなければ行を高くする */
+const LANE_TOP = 3, LANE_STEP = 8, BAR_H = 23;
+const laneRowHeight = (k) => LANE_TOP * 2 + BAR_H + LANE_STEP * (k - 1) + 1;
+/** 出力用。行の高さ H の中で、段ごとに少しずつ下へずらした矢羽の上端と高さ。2段ならほぼ元の高さのまま上下にずらす */
 function laneBox(lane, k, H) {
   const m = H * 0.08, avail = H - m * 2, d = Math.min(avail * 0.26, (avail * 0.45) / (k - 1));
   return { top: m + d * lane, height: avail - d * (k - 1) };
@@ -460,10 +463,7 @@ function appendItem(td, t, named, start, rowItems, lane) {
   bar.type = 'button'; bar.title = tip; bar.setAttribute('aria-label', aria); bar.onclick = open;
   itemOf.set(bar, t);
   place(bar, s, months, start);
-  if (lane && lane.k > 1) { // 重なる矢羽は段に分けてずらす
-    const b = laneBox(lane.lane, lane.k, cssPx('--row') - 1);
-    bar.style.top = `${b.top}px`; bar.style.height = `${b.height}px`;
-  }
+  if (lane && lane.k > 1) bar.style.top = `${LANE_TOP + LANE_STEP * lane.lane}px`; // 重なる矢羽は段ごとに下へずらす(高さは普段のまま)
   paint(bar);
   td.append(bar);
 }
@@ -503,7 +503,8 @@ function taskRow(r, start, count) {
     const sum = el('div', 'summary'); place(sum, toIndex(t.start), toIndex(t.end) - toIndex(t.start) + 1, start); td.append(sum);
   } else {
     const named = r.kind === 'closed';
-    const lanes = named ? barLanes(r.items) : new Map();
+    const lanes = named ? barLanes(r.items) : new Map(), k = Math.max(1, ...[...lanes.values()].map((x) => x.k));
+    if (laneRowHeight(k) > cssPx('--row')) tr.style.setProperty('--row', `${laneRowHeight(k)}px`);
     for (const it of r.items.filter((x) => !isMilestone(x))) appendItem(td, it, named, start, r.items, lanes.get(it));
     for (const it of r.items.filter(isMilestone)) appendItem(td, it, named, start, r.items); // ◆は矢羽の上に重ねる
   }
