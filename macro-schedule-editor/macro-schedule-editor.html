@@ -364,11 +364,11 @@ function milestoneSide(t, rowItems) {
 /** 矢羽の中の文字。折りたたんだ行では、どの子かが分かるよう名前を出す */
 const barCaption = (t, named) => (named ? t.name : barLabel(toIndex(t.start), toIndex(t.end)));
 /**
- * 折りたたんだ行で期間が重なる矢羽を段に分ける。開始の早い順に、空いているいちばん上の段へ置く。
- * 返す Map は 矢羽 → { lane: 段の番号, k: 段の数 }。重ならなければ k は 1
+ * 折りたたんだ行で期間が重なる矢羽とマイルストーンを段に分ける。開始の早い順に、空いているいちばん上の段へ置く。
+ * マイルストーンは日付の月を占めるものとして扱う。返す Map は 項目 → { lane: 段の番号, k: 段の数 }。重ならなければ k は 1
  */
 function barLanes(items) {
-  const bars = items.filter((x) => !isMilestone(x)).sort((a, b) => toIndex(a.start) - toIndex(b.start) || toIndex(a.end) - toIndex(b.end));
+  const bars = items.slice().sort((a, b) => toIndex(a.start) - toIndex(b.start) || isMilestone(a) - isMilestone(b) || toIndex(a.end) - toIndex(b.end));
   const ends = [], lanes = new Map();
   for (const t of bars) {
     let lane = ends.findIndex((e) => e < toIndex(t.start));
@@ -379,7 +379,9 @@ function barLanes(items) {
   return new Map([...lanes].map(([t, lane]) => [t, { lane, k: ends.length }]));
 }
 /* 画面では矢羽の高さを変えずに段ごとに下へずらし、収まらなければ行を高くする */
-const LANE_TOP = 3, LANE_STEP = 21, BAR_H = 23;
+const LANE_TOP = 3, LANE_STEP = 21, BAR_H = 23, MS_SIZE = 19;
+/** 同じ段の項目だけを返す。◆の名前は同じ段の矢羽だけを避ければよい */
+const sameLane = (items, lanes, t) => (lanes.get(t) && lanes.get(t).k > 1 ? items.filter((x) => lanes.get(x) && lanes.get(x).lane === lanes.get(t).lane) : items);
 const laneRowHeight = (k) => LANE_TOP * 2 + BAR_H + LANE_STEP * (k - 1) + 1;
 /** 出力用。行の高さ H の中で、段ごとに下へずらした矢羽の上端と高さ。行の高さはそろえたまま、段が多いほど矢羽を低くする */
 function laneBox(lane, k, H) {
@@ -454,6 +456,11 @@ function appendItem(td, t, named, start, rowItems, lane) {
     itemOf.set(mark, t);
     const label = el('span', 'ms-label');
     placeMilestone(mark, label, t, start, milestoneSide(t, rowItems));
+    if (lane && lane.k > 1) { // 段に分けた行では、その段の矢羽と同じ高さに置く
+      const top = LANE_TOP + LANE_STEP * lane.lane;
+      mark.style.top = `${top + (BAR_H - MS_SIZE) / 2}px`;
+      label.style.top = `${top}px`; label.style.lineHeight = `${BAR_H}px`;
+    }
     paint(mark);
     td.append(mark, label);
     return;
@@ -506,7 +513,7 @@ function taskRow(r, start, count) {
     const lanes = named ? barLanes(r.items) : new Map(), k = Math.max(1, ...[...lanes.values()].map((x) => x.k));
     if (laneRowHeight(k) > cssPx('--row')) tr.style.setProperty('--row', `${laneRowHeight(k)}px`);
     for (const it of r.items.filter((x) => !isMilestone(x))) appendItem(td, it, named, start, r.items, lanes.get(it));
-    for (const it of r.items.filter(isMilestone)) appendItem(td, it, named, start, r.items); // ◆は矢羽の上に重ねる
+    for (const it of r.items.filter(isMilestone)) appendItem(td, it, named, start, sameLane(r.items, lanes, it), lanes.get(it)); // ◆は矢羽の上に重ねる
   }
   tr.append(td);
   return tr;
@@ -1035,7 +1042,8 @@ function startBarDrag(e, bar) {
 }
 function startMilestoneDrag(e, mark) {
   const tr = mark.closest('tr'), task = itemOf.get(mark), W = cssPx('--month'), first = calendarRange().start;
-  const named = tr.classList.contains('closed'), mates = named ? childrenOf(rowOf.get(tr).task) : [task];
+  const kids = tr.classList.contains('closed') ? childrenOf(rowOf.get(tr).task) : null, named = !!kids;
+  const mates = kids ? sameLane(kids, barLanes(kids), task) : [task];
   const original = task.date, pos0 = datePosition(original), period = tr.querySelector('.period'), label = mark.nextElementSibling;
   let date = original;
   dragSession(e, (px) => {
@@ -1425,14 +1433,15 @@ function drawSlide(pres, slide, rows, page, pages, title, rowH) {
     const draw = (it) => {
       const { fill: color, text: labelColor } = itemColors(it);
       if (isMilestone(it)) {
-        const size = Math.min(0.22, rowH * 0.62), cx = xOf(0) + datePosition(it.date) * mw;
+        const lane = lanes.get(it), box = lane && lane.k > 1 ? laneBox(lane.lane, lane.k, rowH) : { top: 0, height: rowH }; // 段に分けた行では、その段の高さに置く
+        const size = Math.min(0.22, rowH * 0.62, box.height * 0.85), cx = xOf(0) + datePosition(it.date) * mw;
         const lx = Math.max(x0 + size / 2, cx);
-        slide.addShape(shapes.DIAMOND, { x: lx - size / 2, y: y + (rowH - size) / 2, w: size, h: size, fill: { color }, line: { color, width: 0 }, objectName: `マイルストーン: ${it.name}` });
-        const side = milestoneSide(it, r.items);
+        slide.addShape(shapes.DIAMOND, { x: lx - size / 2, y: y + box.top + (box.height - size) / 2, w: size, h: size, fill: { color }, line: { color, width: 0 }, objectName: `マイルストーン: ${it.name}` });
+        const side = milestoneSide(it, sameLane(r.items, lanes, it));
         if (side === 'none') return;
         const note = milestoneNote(it), lw = Math.min(textWidth(note, 8) + 0.08, 3);
         const right = side === 'right' && lx + size / 2 + 0.04 + lw <= S.w - S.margin;
-        text(fitText(note, lw, 8), { x: right ? lx + size / 2 + 0.04 : lx - size / 2 - 0.04 - lw, y, w: lw, h: rowH, fontSize: 8, color: S.muted, align: right ? 'left' : 'right', objectName: `マイルストーン名: ${it.name}` });
+        text(fitText(note, lw, 8), { x: right ? lx + size / 2 + 0.04 : lx - size / 2 - 0.04 - lw, y: y + box.top, w: lw, h: box.height, fontSize: 8, color: S.muted, align: right ? 'left' : 'right', objectName: `マイルストーン名: ${it.name}` });
         return;
       }
       const s = toIndex(it.start), months = toIndex(it.end) - s + 1, w = months * mw - 0.04, caption = barCaption(it, named);
@@ -1560,8 +1569,17 @@ function arrowShape(id, t, fromCol, toCol, row, label, lane) {
   const text = label ? `<a:r><a:rPr lang="ja-JP" sz="800" b="1"><a:solidFill><a:srgbClr val="${c.text}"/></a:solidFill><a:latin typeface="${XL.font}"/><a:ea typeface="${XL.font}"/></a:rPr><a:t>${xmlText(label)}</a:t></a:r>` : `<a:endParaRPr lang="ja-JP" sz="800"/>`;
   return `<xdr:twoCellAnchor><xdr:from>${anchor(fromCol, top)}</xdr:from><xdr:to>${anchor(toCol, bottom)}</xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlText(`バー: ${t.name}`)}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${columnX(fromCol)}" y="${rowY(row) + top}"/><a:ext cx="${(toCol - fromCol) * xlMonthEmu()}" cy="${bottom - top}"/></a:xfrm><a:prstGeom prst="homePlate"><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val="${c.fill}"/></a:solidFill><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip" wrap="none" lIns="85725" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="l"/>${text}</a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>`;
 }
-function diamondShape(id, t, col, offset, row) {
-  const c = itemColors(t), top = Math.round((xlRowEmu(row) - XL.marker) / 2); // 高くした行でも上下の中央に置く
+/** 段に分けた行の◆の名前。セルの文字では段の高さに置けないので、塗りのない文字の図形にする */
+function noteShape(id, t, pos, left, row, lane) {
+  const text = milestoneNote(t), w = Math.round((textWidth(text, 8) + 0.1) * 914400), gap = XL.marker / 2 + 30000, M = xlMonthEmu();
+  const x = Math.max(0, left ? pos * M - gap - w : pos * M + gap), col = Math.floor(x / M), off = Math.round(x - col * M);
+  const top = XL.barTop + XL_LANE_STEP * lane.lane;
+  return `<xdr:oneCellAnchor><xdr:from><xdr:col>${XL.firstCol + col}</xdr:col><xdr:colOff>${off}</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>${top}</xdr:rowOff></xdr:from><xdr:ext cx="${w}" cy="${XL_BAR_H}"/><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlText(`マイルストーン名: ${t.name}`)}"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${columnX(XL.firstCol + col) + off}" y="${rowY(row) + top}"/><a:ext cx="${w}" cy="${XL_BAR_H}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="overflow" horzOverflow="overflow" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="${left ? 'r' : 'l'}"/><a:r><a:rPr lang="ja-JP" sz="800"><a:solidFill><a:srgbClr val="${SLIDE.muted}"/></a:solidFill><a:latin typeface="${XL.font}"/><a:ea typeface="${XL.font}"/></a:rPr><a:t>${xmlText(text)}</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>`;
+}
+function diamondShape(id, t, col, offset, row, lane) {
+  const c = itemColors(t), top = lane && lane.k > 1
+    ? XL.barTop + XL_LANE_STEP * lane.lane + Math.round((XL_BAR_H - XL.marker) / 2) // 段に分けた行では、その段の矢羽と同じ高さ
+    : Math.round((xlRowEmu(row) - XL.marker) / 2); // 高くした行でも上下の中央に置く
   return `<xdr:oneCellAnchor><xdr:from><xdr:col>${col}</xdr:col><xdr:colOff>${offset}</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>${top}</xdr:rowOff></xdr:from><xdr:ext cx="${XL.marker}" cy="${XL.marker}"/><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlText(`マイルストーン: ${t.name}`)}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${columnX(col) + offset}" y="${rowY(row) + top}"/><a:ext cx="${XL.marker}" cy="${XL.marker}"/></a:xfrm><a:prstGeom prst="diamond"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="${c.fill}"/></a:solidFill><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="ja-JP"/></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>`;
 }
 /** 1つの見え方のワークシートと図形の XML を組み立てる。書式は全シートで共通の book に登録する */
@@ -1627,9 +1645,10 @@ function buildSheet(title, rows, book) {
       if (isMilestone(it)) {
         const pos = datePosition(it.date) - start, col = Math.floor(pos);
         const offset = Math.max(0, Math.min(xlMonthEmu() - XL.marker, Math.round((pos - col) * xlMonthEmu() - XL.marker / 2)));
-        const side = milestoneSide(it, r.items);
-        if (side !== 'none') labels.set(start + col + (side === 'left' ? -1 : 1), { text: milestoneNote(it), left: side === 'left' });
-        shapes.push(diamondShape(id++, it, XL.firstCol + col, offset, rowIdx));
+        const lane = lanes.get(it), side = milestoneSide(it, sameLane(r.items, lanes, it));
+        if (side !== 'none' && lane && lane.k > 1) shapes.push(noteShape(id++, it, pos, side === 'left', rowIdx, lane));
+        else if (side !== 'none') labels.set(start + col + (side === 'left' ? -1 : 1), { text: milestoneNote(it), left: side === 'left' });
+        shapes.push(diamondShape(id++, it, XL.firstCol + col, offset, rowIdx, lane));
       } else {
         shapes.unshift(arrowShape(id++, it, month(toIndex(it.start)), month(toIndex(it.end)) + 1, rowIdx, barCaption(it, named), lanes.get(it))); // ◆を矢羽の上に重ねる
       }

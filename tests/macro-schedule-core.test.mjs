@@ -184,7 +184,8 @@ ok('xlsx xml valid', (await badXml(page, x)).length === 0);
 ok('one sheet per level', /<sheet name="第1階層"[^>]*\/><sheet name="第2階層"[^>]*\/><sheet name="第3階層"/.test(x['xl/workbook.xml']) && (x['xl/workbook.xml'].match(/_xlnm\.Print_Titles/g) || []).length === 3, x['xl/workbook.xml']);
 const sh1 = x['xl/worksheets/sheet1.xml'], d1 = x['xl/drawings/drawing1.xml'], d3 = x['xl/drawings/drawing3.xml'];
 ok('xlsx cells', sh1.includes('令和8年度') && sh1.includes('フェーズ1') && !sh1.includes('>要件定義<') && sh1.includes('state="frozen"'));
-ok('xlsx level 1 sheet: child arrows with names in parent row', (d1.match(/<xdr:sp /g) || []).length === 4 && /<a:t>要件定義<\/a:t>/.test(d1) && /"diamond"/.test(d1));
+ok('xlsx level 1 sheet: child arrows with names in parent row', (d1.match(/name="バー: /g) || []).length === 3 && /<a:t>要件定義<\/a:t>/.test(d1) && /"diamond"/.test(d1));
+ok('xlsx level 1 sheet: milestone inside an arrow gets its own lane with its name beside it', d1.includes('name="マイルストーン名: 承認"') && !sh1.includes('6/30 承認'));
 ok('xlsx level 3 sheet: leaf bars and milestone are shapes, open parents are cell bands', (d3.match(/<xdr:sp /g) || []).length === 4 && !d3.includes('バー: 基本設計'), String((d3.match(/<xdr:sp /g) || []).length));
 ok('no other network', reqs.length === 1, reqs.join());
 
