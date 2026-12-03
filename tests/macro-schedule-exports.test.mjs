@@ -143,6 +143,26 @@ const rOff = (n) => +(one(n).match(/<xdr:rowOff>(\d+)<\/xdr:rowOff>/) || [])[1];
 ok('xlsx: milestones on the top lane with text box names at the same height, arrows below', rOff('マイルストーン: 途中') < rOff('バー: 作業') && rOff('マイルストーン名: 途中') === 40000 && one('マイルストーン名: 途中').includes('<a:t>5/15 途中</a:t>') && !sm.includes('5/15 途中'), JSON.stringify([rOff('マイルストーン: 途中'), rOff('バー: 作業'), rOff('マイルストーン名: 途中')]));
 ok('xlsx: a row of milestones only keeps names in cells', sm.includes('6/10 ひとつ') && !dm.includes('マイルストーン名: ひとつ'));
 
+// ---- Excel の◆と名前が重ならない(月初め・月末、四半期表示) ----
+await open('msgap.json', [
+  M(1, '月初', '2026-05-01'), M(1, '月末', '2026-06-30'),
+  T(1, '親', '2026-04', '2026-09', { collapsed: true }), T(2, '作業', '2026-04', '2026-09'), M(2, '始め', '2026-05-01'), M(2, '終わり', '2026-07-31'),
+]);
+const colIdx = (ref) => [...ref.replace(/\d+$/, '')].reduce((a, c) => a * 26 + c.charCodeAt(0) - 64, 0) - 1;
+for (const unit of ['month', 'quarter']) {
+  await page.click(`button[data-unit="${unit}"]`);
+  const xg = await dl('#xlsx', `msgap-${unit}.xlsx`), dg = xg['xl/drawings/drawing1.xml'], sg = xg['xl/worksheets/sheet1.xml'];
+  const M = +((sg.match(/<col min="3" max="\d+" width="([\d.]+)"/) || [])[1]) === 6 ? 400050 : Math.round(400050 * 2.6 / 6);
+  const abs = (n) => { const a = dg.split(/<xdr:oneCellAnchor>/).find((x) => x.includes(`name="${n}"`)) || ''; const c = +a.match(/<xdr:col>(\d+)<\/xdr:col>/)[1], o = +a.match(/<xdr:colOff>(\d+)<\/xdr:colOff>/)[1], w = +a.match(/<xdr:ext cx="(\d+)"/)[1]; return [(c - 2) * M + o, (c - 2) * M + o + w]; };
+  // 段に分けた行: 名前の図形は◆の右端より右から始まる
+  const boxes = ['始め', '終わり'].map((n) => [n, abs(`マイルストーン: ${n}`), abs(`マイルストーン名: ${n}`)]);
+  ok(`xlsx ${unit}: text box names start right of the diamond`, boxes.every(([, d, b]) => b[0] >= d[1]), JSON.stringify(boxes));
+  // 普段の行: 名前のセルは◆がかかる列より右
+  const cells = ['月初', '月末'].map((n) => { const d = abs(`マイルストーン: ${n}`), ref = (sg.match(new RegExp(`<c r="([A-Z]+\\d+)"[^>]*t="inlineStr"><is><t xml:space="preserve">[\\d/]+ ${n}</t>`)) || [])[1]; return [n, Math.floor((d[1] - 1) / M), ref ? colIdx(ref) - 2 : -1]; });
+  ok(`xlsx ${unit}: cell names are in a column the diamond does not reach`, cells.every(([, last, at]) => at > last), JSON.stringify(cells));
+}
+await page.click('button[data-unit="month"]');
+
 // ---- 矢羽の文字は画面と同じく左寄せ ----
 const barSp = (xml, n) => (xml.match(new RegExp(`<p:sp>(?:(?!</p:sp>)[\\s\\S])*name="バー: ${n}"[\\s\\S]*?</p:sp>`)) || [''])[0];
 const pb = barSp(pl2[slides(pl2)[0]], '前');

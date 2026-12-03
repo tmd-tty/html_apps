@@ -1578,9 +1578,11 @@ function arrowShape(id, t, fromCol, toCol, row, label, lane) {
   return `<xdr:twoCellAnchor><xdr:from>${anchor(fromCol, top)}</xdr:from><xdr:to>${anchor(toCol, bottom)}</xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlText(`バー: ${t.name}`)}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${columnX(fromCol)}" y="${rowY(row) + top}"/><a:ext cx="${(toCol - fromCol) * xlMonthEmu()}" cy="${bottom - top}"/></a:xfrm><a:prstGeom prst="homePlate"><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val="${c.fill}"/></a:solidFill><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip" wrap="none" lIns="85725" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="l"/>${text}</a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>`;
 }
 /** 段に分けた行の◆の名前。セルの文字では段の高さに置けないので、塗りのない文字の図形にする */
-function noteShape(id, t, pos, left, row, lane) {
-  const text = milestoneNote(t), w = Math.round((textWidth(text, 8) + 0.1) * 914400), gap = XL.marker / 2 + 30000, M = xlMonthEmu();
-  const x = Math.max(0, left ? pos * M - gap - w : pos * M + gap), col = Math.floor(x / M), off = Math.round(x - col * M);
+/** dl / dr は実際に描く◆の左端と右端(暦の先頭からの EMU)。名前はそこから離して置き、左に置けなければ右に置く */
+function noteShape(id, t, dl, dr, left, row, lane) {
+  const text = milestoneNote(t), w = Math.round((textWidth(text, 8) + 0.1) * 914400), gap = 30000, M = xlMonthEmu();
+  if (left && dl - gap - w < 0) left = false;
+  const x = left ? dl - gap - w : dr + gap, col = Math.floor(x / M), off = Math.round(x - col * M);
   const top = XL.barTop + XL_LANE_STEP * lane.lane;
   return `<xdr:oneCellAnchor><xdr:from><xdr:col>${XL.firstCol + col}</xdr:col><xdr:colOff>${off}</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>${top}</xdr:rowOff></xdr:from><xdr:ext cx="${w}" cy="${XL_BAR_H}"/><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlText(`マイルストーン名: ${t.name}`)}"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${columnX(XL.firstCol + col) + off}" y="${rowY(row) + top}"/><a:ext cx="${w}" cy="${XL_BAR_H}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="overflow" horzOverflow="overflow" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="${left ? 'r' : 'l'}"/><a:r><a:rPr lang="ja-JP" sz="800"><a:solidFill><a:srgbClr val="${SLIDE.muted}"/></a:solidFill><a:latin typeface="${XL.font}"/><a:ea typeface="${XL.font}"/></a:rPr><a:t>${xmlText(text)}</a:t></a:r></a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:oneCellAnchor>`;
 }
@@ -1654,8 +1656,13 @@ function buildSheet(title, rows, book) {
         const pos = datePosition(it.date) - start, col = Math.floor(pos);
         const offset = Math.max(0, Math.min(xlMonthEmu() - XL.marker, Math.round((pos - col) * xlMonthEmu() - XL.marker / 2)));
         const lane = lanes.get(it), side = milestoneSide(it, sameLane(r.items, lanes, it));
-        if (side !== 'none' && lane && lane.k > 1) shapes.push(noteShape(id++, it, pos, side === 'left', rowIdx, lane));
-        else if (side !== 'none') labels.set(start + col + (side === 'left' ? -1 : 1), { text: milestoneNote(it), left: side === 'left' });
+        // 名前は、列に収めるため寄せた後の◆の実際の位置から離して置く(月初め・月末や、列が◆より狭い四半期表示でも重ならない)
+        const M = xlMonthEmu(), dl = col * M + offset, dr = dl + XL.marker;
+        if (side !== 'none' && lane && lane.k > 1) shapes.push(noteShape(id++, it, dl, dr, side === 'left', rowIdx, lane));
+        else if (side !== 'none') {
+          const leftCol = Math.floor(dl / M) - 1, left = side === 'left' && leftCol >= 0; // ◆がかかる列を避けて、その隣のセルに書く
+          labels.set(start + (left ? leftCol : Math.ceil(dr / M)), { text: milestoneNote(it), left });
+        }
         shapes.push(diamondShape(id++, it, XL.firstCol + col, offset, rowIdx, lane));
       } else {
         shapes.unshift(arrowShape(id++, it, month(toIndex(it.start)), month(toIndex(it.end)) + 1, rowIdx, barCaption(it, named), lanes.get(it))); // ◆を矢羽の上に重ねる
