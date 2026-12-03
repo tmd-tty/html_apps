@@ -96,6 +96,25 @@ await open('flat.json', [T(1, 'A', '2026-04', '2026-05')]);
 const xf = await dl('#xlsx', 'flat.xlsx');
 ok('single level: one sheet named スケジュール', /<sheets><sheet name="スケジュール" sheetId="1"/.test(xf['xl/workbook.xml']) && !xf['xl/worksheets/sheet2.xml']);
 
+// ---- 折りたたんだ行で重なる矢羽は段に分けてずらす ----
+await open('lanes.json', [
+  T(1, '二段', '2026-04', '2026-09', { collapsed: true }), T(2, '前', '2026-04', '2026-06'), T(2, '後', '2026-06', '2026-09'), T(2, '離れ', '2026-11', '2026-12'),
+  T(1, '三段', '2026-04', '2026-09', { collapsed: true }), T(2, 'x', '2026-04', '2026-09'), T(2, 'y', '2026-05', '2026-08'), T(2, 'z', '2026-06', '2026-07'),
+  T(1, '重ならない', '2026-04', '2026-09', { collapsed: true }), T(2, 'p', '2026-04', '2026-05'), T(2, 'q', '2026-06', '2026-09'),
+]);
+const tops = await page.$$eval('tbody tr', (rs) => Object.fromEntries(rs.map((r) => [r.querySelector('.name').textContent, [...r.querySelectorAll('.bar')].map((b) => [b.textContent, Math.round(b.getBoundingClientRect().top - r.getBoundingClientRect().top), Math.round(b.getBoundingClientRect().height)])])));
+const tp = (row, n) => tops[row].find((b) => b[0] === n);
+ok('screen: overlapping bars shifted down by lane', tp('二段', '後')[1] > tp('二段', '前')[1] && tp('二段', '前')[2] === tp('二段', '後')[2], JSON.stringify(tops['二段']));
+ok('screen: a later bar that fits goes back to the top lane', tp('二段', '離れ')[1] === tp('二段', '前')[1]);
+ok('screen: three lanes fit in the row', tp('三段', 'x')[1] < tp('三段', 'y')[1] && tp('三段', 'y')[1] < tp('三段', 'z')[1] && tp('三段', 'z')[1] + tp('三段', 'z')[2] <= 38, JSON.stringify(tops['三段']));
+ok('screen: rows without overlap keep the normal position', tp('重ならない', 'p')[1] === tp('重ならない', 'q')[1] && tp('重ならない', 'p')[2] === 23, JSON.stringify(tops['重ならない']));
+const pl2 = await dl('#pptx', 'lanes.pptx');
+const ls = shapes(pl2[slides(pl2)[0]]), sy = (n) => ls.find((x) => x.name === `バー: ${n}`);
+ok('pptx: overlapping bars shifted, others aligned', sy('後').y > sy('前').y && sy('前').cy === sy('後').cy && sy('離れ').y === sy('前').y && sy('p').y === sy('q').y && sy('z').y > sy('y').y, JSON.stringify(['前', '後', 'p', 'q'].map((n) => [n, sy(n).y, sy(n).cy])));
+const xl2 = await dl('#xlsx', 'lanes.xlsx');
+const off = (n) => { const a = xl2['xl/drawings/drawing1.xml'].split(/<xdr:twoCellAnchor>/).find((x) => x.includes(`name="バー: ${n}"`)) || ''; return [...a.matchAll(/<xdr:rowOff>(\d+)<\/xdr:rowOff>/g)].map((m) => +m[1]); };
+ok('xlsx: overlapping bars anchored lower in the row', off('後')[0] > off('前')[0] && off('後')[1] <= 266700 && off('p').join() === off('q').join() && off('p')[0] === 40000, JSON.stringify([off('前'), off('後'), off('p')]));
+
 console.log('errors', errs);
 console.log(`\n${pass} passed, ${fail} failed`);
 await browser.close().catch(() => {});

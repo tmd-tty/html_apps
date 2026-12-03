@@ -363,6 +363,26 @@ function milestoneSide(t, rowItems) {
 }
 /** 矢羽の中の文字。折りたたんだ行では、どの子かが分かるよう名前を出す */
 const barCaption = (t, named) => (named ? t.name : barLabel(toIndex(t.start), toIndex(t.end)));
+/**
+ * 折りたたんだ行で期間が重なる矢羽を段に分ける。開始の早い順に、空いているいちばん上の段へ置く。
+ * 返す Map は 矢羽 → { lane: 段の番号, k: 段の数 }。重ならなければ k は 1
+ */
+function barLanes(items) {
+  const bars = items.filter((x) => !isMilestone(x)).sort((a, b) => toIndex(a.start) - toIndex(b.start) || toIndex(a.end) - toIndex(b.end));
+  const ends = [], lanes = new Map();
+  for (const t of bars) {
+    let lane = ends.findIndex((e) => e < toIndex(t.start));
+    if (lane < 0) { lane = ends.length; ends.push(0); }
+    ends[lane] = toIndex(t.end);
+    lanes.set(t, lane);
+  }
+  return new Map([...lanes].map(([t, lane]) => [t, { lane, k: ends.length }]));
+}
+/** 行の高さ H の中で、段ごとに少しずつ下へずらした矢羽の上端と高さ。2段ならほぼ元の高さのまま上下にずらす */
+function laneBox(lane, k, H) {
+  const m = H * 0.08, avail = H - m * 2, d = Math.min(avail * 0.26, (avail * 0.45) / (k - 1));
+  return { top: m + d * lane, height: avail - d * (k - 1) };
+}
 function headerCell(text, span, cls) {
   const th = el('th', cls);
   th.colSpan = span; th.title = text; th.scope = 'col';
@@ -419,7 +439,7 @@ function actions(items) {
 }
 /** ドラッグを離した直後のクリックは編集として扱わない */
 const justDragged = () => (state.barDrag && state.barDrag.moved) || (state.dragEndedAt != null && performance.now() - state.dragEndedAt < 300);
-function appendItem(td, t, named, start, rowItems) {
+function appendItem(td, t, named, start, rowItems, lane) {
   const custom = t.color && COLORS[t.color][1];
   const paint = (node) => { if (custom) { node.style.background = `#${custom}`; node.style.color = `#${textOn(custom)}`; } };
   const open = () => { if (!justDragged()) openTask(t); };
@@ -440,6 +460,10 @@ function appendItem(td, t, named, start, rowItems) {
   bar.type = 'button'; bar.title = tip; bar.setAttribute('aria-label', aria); bar.onclick = open;
   itemOf.set(bar, t);
   place(bar, s, months, start);
+  if (lane && lane.k > 1) { // 重なる矢羽は段に分けてずらす
+    const b = laneBox(lane.lane, lane.k, cssPx('--row') - 1);
+    bar.style.top = `${b.top}px`; bar.style.height = `${b.height}px`;
+  }
   paint(bar);
   td.append(bar);
 }
@@ -479,7 +503,8 @@ function taskRow(r, start, count) {
     const sum = el('div', 'summary'); place(sum, toIndex(t.start), toIndex(t.end) - toIndex(t.start) + 1, start); td.append(sum);
   } else {
     const named = r.kind === 'closed';
-    for (const it of r.items.filter((x) => !isMilestone(x))) appendItem(td, it, named, start, r.items);
+    const lanes = named ? barLanes(r.items) : new Map();
+    for (const it of r.items.filter((x) => !isMilestone(x))) appendItem(td, it, named, start, r.items, lanes.get(it));
     for (const it of r.items.filter(isMilestone)) appendItem(td, it, named, start, r.items); // ◆は矢羽の上に重ねる
   }
   tr.append(td);
@@ -1395,7 +1420,7 @@ function drawSlide(pres, slide, rows, page, pages, title, rowH) {
       slide.addShape(shapes.RECTANGLE, { x: xOf(a) + 0.02, y: y + rowH / 2 - 0.02, w: (b - a + 1) * mw - 0.04, h: 0.04, fill: { color: S.summary }, line: { color: S.summary, width: 0 }, objectName: `親タスクの期間: ${t.name}` });
       return;
     }
-    const named = r.kind === 'closed';
+    const named = r.kind === 'closed', lanes = named ? barLanes(r.items) : new Map();
     const draw = (it) => {
       const { fill: color, text: labelColor } = itemColors(it);
       if (isMilestone(it)) {
@@ -1410,7 +1435,8 @@ function drawSlide(pres, slide, rows, page, pages, title, rowH) {
         return;
       }
       const s = toIndex(it.start), months = toIndex(it.end) - s + 1, w = months * mw - 0.04, caption = barCaption(it, named);
-      const o = { shape: shapes.PENTAGON, x: xOf(s) + 0.02, y: y + 0.04, w, h: rowH - 0.08, fill: { color }, line: { color, width: 0 }, objectName: `バー: ${it.name}` };
+      const lane = lanes.get(it), box = lane && lane.k > 1 ? laneBox(lane.lane, lane.k, rowH) : { top: 0.04, height: rowH - 0.08 };
+      const o = { shape: shapes.PENTAGON, x: xOf(s) + 0.02, y: y + box.top, w, h: box.height, fill: { color }, line: { color, width: 0 }, objectName: `バー: ${it.name}` };
       if (caption && textWidth(caption, 8) + 0.3 < w) text(caption, { ...o, fontSize: 8, bold: true, color: labelColor, align: 'center' });
       else slide.addShape(o.shape, o);
     };
@@ -1519,11 +1545,12 @@ function columnX(col) {
   return lead + (col - XL.firstCol) * xlMonthEmu();
 }
 function rowY(row) { return XL.rowHeights.reduce((a, h) => a + h * PT_EMU, 0) + (row - XL.rowHeights.length) * XL.rowEmu; }
-function arrowShape(id, t, fromCol, toCol, row, label) {
-  const c = itemColors(t);
+function arrowShape(id, t, fromCol, toCol, row, label, lane) {
+  const c = itemColors(t), b = lane && lane.k > 1 ? laneBox(lane.lane, lane.k, XL.rowEmu) : null;
+  const top = b ? Math.round(b.top) : XL.barTop, bottom = b ? Math.round(b.top + b.height) : XL.rowEmu - XL.barTop;
   const anchor = (col, off) => `<xdr:col>${col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>${off}</xdr:rowOff>`;
   const text = label ? `<a:r><a:rPr lang="ja-JP" sz="800" b="1"><a:solidFill><a:srgbClr val="${c.text}"/></a:solidFill><a:latin typeface="${XL.font}"/><a:ea typeface="${XL.font}"/></a:rPr><a:t>${xmlText(label)}</a:t></a:r>` : `<a:endParaRPr lang="ja-JP" sz="800"/>`;
-  return `<xdr:twoCellAnchor><xdr:from>${anchor(fromCol, XL.barTop)}</xdr:from><xdr:to>${anchor(toCol, XL.rowEmu - XL.barTop)}</xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlText(`バー: ${t.name}`)}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${columnX(fromCol)}" y="${rowY(row) + XL.barTop}"/><a:ext cx="${(toCol - fromCol) * xlMonthEmu()}" cy="${XL.rowEmu - XL.barTop * 2}"/></a:xfrm><a:prstGeom prst="homePlate"><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val="${c.fill}"/></a:solidFill><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>${text}</a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>`;
+  return `<xdr:twoCellAnchor><xdr:from>${anchor(fromCol, top)}</xdr:from><xdr:to>${anchor(toCol, bottom)}</xdr:to><xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${xmlText(`バー: ${t.name}`)}"/><xdr:cNvSpPr/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${columnX(fromCol)}" y="${rowY(row) + top}"/><a:ext cx="${(toCol - fromCol) * xlMonthEmu()}" cy="${bottom - top}"/></a:xfrm><a:prstGeom prst="homePlate"><a:avLst><a:gd name="adj" fmla="val 50000"/></a:avLst></a:prstGeom><a:solidFill><a:srgbClr val="${c.fill}"/></a:solidFill><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr vertOverflow="clip" horzOverflow="clip" wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:pPr algn="ctr"/>${text}</a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>`;
 }
 function diamondShape(id, t, col, offset, row) {
   const c = itemColors(t), top = Math.round((XL.rowEmu - XL.marker) / 2);
@@ -1584,7 +1611,7 @@ function buildSheet(title, rows, book) {
     const t = r.t, parent = r.kind !== 'leaf', rowIdx = n - 1, labels = new Map();
     const opts = { fill: parent && t.level === 1 ? S.group : undefined, bold: parent || t.highlight, indent: t.level > 1 ? (t.level - 1) * 2 : undefined, labels };
     if (r.kind === 'open') { addRow(rowMark(r) + t.name, periodText(t), { ...opts, band: [toIndex(t.start), toIndex(t.end)] }); continue; }
-    const named = r.kind === 'closed';
+    const named = r.kind === 'closed', lanes = named ? barLanes(r.items) : new Map();
     for (const it of r.items) {
       if (isMilestone(it)) {
         const pos = datePosition(it.date) - start, col = Math.floor(pos);
@@ -1593,7 +1620,7 @@ function buildSheet(title, rows, book) {
         if (side !== 'none') labels.set(start + col + (side === 'left' ? -1 : 1), { text: milestoneNote(it), left: side === 'left' });
         shapes.push(diamondShape(id++, it, XL.firstCol + col, offset, rowIdx));
       } else {
-        shapes.unshift(arrowShape(id++, it, month(toIndex(it.start)), month(toIndex(it.end)) + 1, rowIdx, barCaption(it, named))); // ◆を矢羽の上に重ねる
+        shapes.unshift(arrowShape(id++, it, month(toIndex(it.start)), month(toIndex(it.end)) + 1, rowIdx, barCaption(it, named), lanes.get(it))); // ◆を矢羽の上に重ねる
       }
     }
     addRow(rowMark(r) + t.name, periodText(t), opts);
