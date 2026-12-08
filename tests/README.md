@@ -44,6 +44,7 @@ node markdown-outline.test.mjs  # 1つだけ実行して詳細を見る
 | `org-chart-undo-fit.test.mjs` | Org Chart Editor の元に戻す・やり直す、全体表示、自動退避 |
 | `diagram-studio.test.mjs` | Diagram Studio の図形の追加・移動・大きさの変更(Shift で水平・垂直、縦横比の維持)、吹き出し、文字の位置、線でつなぐ、双方向の線、やりとりするデータ、文字の編集、元に戻す、グループ化、保存と不正なファイル、SVG / PNG の書き出しと表示、通信がないこと |
 | `markdown-outline.test.mjs` | Markdown Studio のアウトライン |
+| `markdown-emoji.test.mjs` | Markdown Studio の絵文字入力(検索、挿入と元に戻す、選択範囲の置き換え、最近使ったもの、キーボード操作) |
 | `markdown-folding.test.mjs` | Markdown Studio の見出しの折りたたみ |
 | `html-studio-editor.test.mjs` | HTML Studio のインデント、折り返し、新規作成の名前 |
 | `db-viewer.test.mjs` | DB Viewer の接続、テーブル一覧、列の定義、絞り込み、並べ替え、ページ送り、件数、SQL の実行と SELECT 以外の拒否、CSV 保存、トークンと宛先の確認、古い sqlplus への対応、通信先が自分のサーバーだけであること。sqlplus の代わりに `fixtures/mock-sqlplus.py` を使う。PowerShell(`pwsh`)がない環境では省略する |
