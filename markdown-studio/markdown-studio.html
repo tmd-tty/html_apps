@@ -984,6 +984,8 @@ function newEditor(tab, text) {
   ta.addEventListener('scroll', syncGutterScroll);
   ta.addEventListener('keydown', onEditorKey);
   ta.addEventListener('paste', guard((e) => onPaste(e, tab)));
+  // Ctrl+Shift+V(Mac は ⌘⇧V)は、表に整えずにそのまま貼る
+  ta.addEventListener('keydown', (e) => { if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.code === 'KeyV') tab.rawPaste = true; });
   for (const ev of ['keyup', 'mouseup', 'select']) ta.addEventListener(ev, updateCurLine);
   $('#stack').append(ta);
   return ta;
@@ -1314,9 +1316,61 @@ function onEditorKey(e) {
     if (handleEnter(ta)) e.preventDefault();
   }
 }
+/**
+ * 表計算ソフトのセルの文字(タブ区切り)を行とセルに分ける。改行やタブを含むセルは " で囲まれ、中の " は "" になる
+ */
+function parseTsv(text) {
+  const rows = []; let row = [], cell = '', i = 0;
+  const s = text.replace(/\r\n?/g, '\n');
+  while (i <= s.length) {
+    if (cell === '' && s[i] === '"') { // 囲まれたセル。閉じる " の直後がタブか改行か終わりのときだけ、囲みとみなす
+      let j = i + 1, v = '';
+      for (; j < s.length; j++) {
+        if (s[j] === '"' && s[j + 1] === '"') { v += '"'; j++; } else if (s[j] === '"') break; else v += s[j];
+      }
+      if (j < s.length && (j + 1 === s.length || s[j + 1] === '\t' || s[j + 1] === '\n')) { cell = v; i = j + 1; continue; }
+    }
+    const c = s[i];
+    if (c === '\t') { row.push(cell); cell = ''; } else if (c === '\n' || c === undefined) { row.push(cell); rows.push(row); row = []; cell = ''; } else cell += c;
+    i++;
+  }
+  while (rows.length && rows[rows.length - 1].every((x) => x === '')) rows.pop(); // 末尾の改行でできた空の行
+  return rows;
+}
+/** セルの行から Markdown の表を作る。1行目を見出しにし、数値だけの列は右寄せにする */
+function tsvTable(rows) {
+  const cols = Math.max(...rows.map((r) => r.length));
+  const cell = (v) => (v || '').trim().replace(/\|/g, '\\|').replace(/\n/g, '<br>');
+  const body = rows.slice(1), num = /^[-+]?[¥$]?[\d,]+(\.\d+)?%?$/;
+  const aligns = Array.from({ length: cols }, (_, c) => (body.some((r) => (r[c] || '').trim()) && body.every((r) => !(r[c] || '').trim() || num.test(r[c].trim())) ? '---:' : '---'));
+  const line = (r) => `| ${Array.from({ length: cols }, (_, c) => cell(r[c])).join(' | ')} |`;
+  return formatTables([line(rows[0]), `| ${aligns.join(' | ')} |`, ...body.map(line)].join('\n')).text;
+}
+/** Excel などのセルを貼ったときは Markdown の表にする。コードブロックの中と、Ctrl+Shift+V のときはそのまま貼る */
+function pasteTable(e, tab, text, raw) {
+  const html = e.clipboardData.getData('text/html');
+  if (raw || !text.includes('\t') || !/<table[\s>]/i.test(html)) return false;
+  const ta = tab.ta, s = ta.value, a = ta.selectionStart, b = ta.selectionEnd;
+  const line = s.slice(0, a).split('\n').length - 1;
+  if (fenceMask(s.split('\n'))[line]) return false;
+  const rows = parseTsv(text);
+  if (!rows.length || Math.max(...rows.map((r) => r.length)) < 2) return false;
+  e.preventDefault();
+  // 表は前後を空行で区切る
+  const lineStart = s.lastIndexOf('\n', a - 1) + 1, prevLine = s.slice(s.lastIndexOf('\n', lineStart - 2) + 1, Math.max(0, lineStart - 1));
+  const pre = a > lineStart ? '\n\n' : lineStart > 0 && prevLine.trim() ? '\n' : '';
+  const rest = s.slice(b), post = rest.startsWith('\n') ? '\n' : rest ? '\n\n' : '\n';
+  const table = tsvTable(rows);
+  replaceRange(ta, a, b, pre + table + post, a + pre.length + table.length);
+  toast(`表(${rows.length} 行 × ${Math.max(...rows.map((r) => r.length))} 列)にして貼り付けました。そのまま貼るには ${isMac ? '⌘⇧V' : 'Ctrl+Shift+V'}`);
+  return true;
+}
 function onPaste(e, tab) {
   const dt = e.clipboardData; if (!dt) return undefined;
-  if (dt.getData('text/plain')) return undefined; // Excel 等は文字と画像を同時に持つので文字を優先する
+  const raw = tab.rawPaste; tab.rawPaste = false;
+  const text = dt.getData('text/plain');
+  if (text && pasteTable(e, tab, text, raw)) return undefined;
+  if (text) return undefined; // Excel 等は文字と画像を同時に持つので文字を優先する
   const item = [...dt.items].find((i) => i.kind === 'file' && i.type.startsWith('image/'));
   if (!item) return undefined;
   e.preventDefault();

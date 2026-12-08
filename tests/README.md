@@ -44,6 +44,7 @@ node markdown-outline.test.mjs  # 1つだけ実行して詳細を見る
 | `org-chart-undo-fit.test.mjs` | Org Chart Editor の元に戻す・やり直す、全体表示、自動退避 |
 | `diagram-studio.test.mjs` | Diagram Studio の図形の追加・移動・大きさの変更(Shift で水平・垂直、縦横比の維持)、吹き出し、文字の位置、線でつなぐ、双方向の線、やりとりするデータ、文字の編集、元に戻す、グループ化、保存と不正なファイル、SVG / PNG の書き出しと表示、通信がないこと |
 | `markdown-outline.test.mjs` | Markdown Studio のアウトライン |
+| `markdown-paste-table.test.mjs` | Markdown Studio の Excel の表の貼り付け(見出し、右寄せ、`\|` と改行、前後の空行、そのまま貼る場合) |
 | `markdown-emoji.test.mjs` | Markdown Studio の絵文字入力(検索、挿入と元に戻す、選択範囲の置き換え、最近使ったもの、キーボード操作) |
 | `markdown-folding.test.mjs` | Markdown Studio の見出しの折りたたみ |
 | `html-studio-editor.test.mjs` | HTML Studio のインデント、折り返し、新規作成の名前 |
