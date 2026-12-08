@@ -41,8 +41,36 @@ if (-not $configBase) { $configBase = Join-Path $HOME '.config' }
 $script:ConfigDir = Join-Path (Join-Path $configBase 'html_apps') 'db-viewer'
 $script:ConfigFile = Join-Path $script:ConfigDir 'settings.json'
 $script:Profiles = @()
-$script:Queries = @() # 保存した SQL(名前と本文)
+$script:History = @() # 最近実行した SQL(新しい順)
+$script:Library = @() # 保存した SQL。フォルダ(type=folder, children)と SQL(type=query, sql)の木
+$HISTORY_MAX = 30
 $script:Theme = ''
+
+<#
+  画面や設定ファイルから受け取った木を確かめ、決まった形に直す。名前は 100 文字、SQL は 20 万文字、
+  フォルダは 8 階層、全体で 3000 件まで
+#>
+function ConvertTo-Library($list, [int]$depth, [ref]$count) {
+  $out = @()
+  foreach ($n in @($list)) {
+    if (-not $n) { continue }
+    $name = ([string]$n.name).Trim()
+    if (-not $name) { continue }
+    if ($name.Length -gt 100) { $name = $name.Substring(0, 100) }
+    $count.Value++
+    if ($count.Value -gt 3000) { throw '保存できるのは、フォルダと SQL を合わせて 3000 件までです。' }
+    if ($n.type -eq 'folder') {
+      if ($depth -ge 8) { throw 'フォルダは 8 階層までです。' }
+      $kids = ConvertTo-Library $n.children ($depth + 1) $count
+      $out += , ([ordered]@{ type = 'folder'; name = $name; open = [bool]$n.open; children = @($kids) })
+    } elseif ($n.type -eq 'query' -and $n.sql) {
+      $sql = [string]$n.sql
+      if ($sql.Length -gt 200000) { throw 'SQL が長すぎます(20 万文字まで)。' }
+      $out += , ([ordered]@{ type = 'query'; name = $name; sql = $sql })
+    }
+  }
+  return , $out
+}
 
 function Read-Config {
   if (-not (Test-Path -LiteralPath $script:ConfigFile)) { return }
@@ -53,11 +81,14 @@ function Read-Config {
       if ($p -and $p.name) { $list += [pscustomobject]@{ name = [string]$p.name; user = [string]$p.user; connect = [string]$p.connect } }
     }
     $script:Profiles = $list
-    $qs = @()
-    foreach ($q in $cfg.queries) {
-      if ($q -and $q.name -and $q.sql) { $qs += [pscustomobject]@{ name = [string]$q.name; sql = [string]$q.sql } }
+    $hs = @()
+    foreach ($h in $cfg.history) { if ($h -and $h.sql) { $hs += [pscustomobject]@{ sql = [string]$h.sql; at = [string]$h.at } } }
+    $script:History = @($hs | Select-Object -First $HISTORY_MAX)
+    $count = 0
+    if ($cfg.library) { $script:Library = ConvertTo-Library $cfg.library 0 ([ref]$count) }
+    elseif ($cfg.queries) { # 以前の形(フォルダのない一覧)は、いちばん上に並べる
+      $script:Library = ConvertTo-Library @($cfg.queries | ForEach-Object { [pscustomobject]@{ type = 'query'; name = $_.name; sql = $_.sql } }) 0 ([ref]$count)
     }
-    $script:Queries = $qs
     if ($cfg.theme -eq 'dark' -or $cfg.theme -eq 'light') { $script:Theme = [string]$cfg.theme }
   } catch {
     Write-Warning "設定ファイルを読み込めませんでした: $($_.Exception.Message)"
@@ -66,7 +97,7 @@ function Read-Config {
 
 function Save-Config {
   if (-not (Test-Path -LiteralPath $script:ConfigDir)) { New-Item -ItemType Directory -Path $script:ConfigDir -Force | Out-Null }
-  $json = ConvertTo-Json -InputObject ([ordered]@{ theme = $script:Theme; profiles = @($script:Profiles); queries = @($script:Queries) }) -Depth 4
+  $json = ConvertTo-Json -InputObject ([ordered]@{ theme = $script:Theme; profiles = @($script:Profiles); history = @($script:History); library = @($script:Library) }) -Depth 40
   [IO.File]::WriteAllText($script:ConfigFile, $json, (New-Object Text.UTF8Encoding $false))
 }
 
@@ -220,7 +251,7 @@ function Invoke-Api([string]$action, $req) {
     'state' {
       $connected = $null
       if ($script:Conn) { $connected = @{ user = $script:Conn.User; connect = $script:Conn.Connect; name = $script:Conn.Name; current = $script:Conn.Current } }
-      return @{ ok = $true; sqlplus = $script:SqlPlusPath; profiles = @($script:Profiles); queries = @($script:Queries); theme = $script:Theme; connected = $connected; version = 1 }
+      return @{ ok = $true; sqlplus = $script:SqlPlusPath; profiles = @($script:Profiles); history = @($script:History); library = @($script:Library); theme = $script:Theme; connected = $connected; version = 1 }
     }
     'ping' { return @{ ok = $true } }
     'connect' {
@@ -267,24 +298,31 @@ function Invoke-Api([string]$action, $req) {
       Save-Config
       return @{ ok = $true; profiles = @($script:Profiles) }
     }
-    'saveQuery' {
-      $name = ([string]$req.name).Trim()
+    'addHistory' {
       $sql = ([string]$req.sql).Trim()
-      if (-not $name -or $name.Length -gt 100) { throw '名前は 1〜100 文字で入力してください。' }
-      if (-not $sql) { throw '保存する SQL がありません。' }
-      if ($sql.Length -gt 200000) { throw 'SQL が長すぎます(20 万文字まで)。' }
-      $item = [pscustomobject]@{ name = $name; sql = $sql }
-      $at = -1
-      for ($i = 0; $i -lt $script:Queries.Count; $i++) { if ($script:Queries[$i].name -eq $name) { $at = $i } }
-      if ($at -ge 0) { $script:Queries[$at] = $item } else { $script:Queries = @($script:Queries) + $item } # 同じ名前なら上書きし、並びは変えない
+      if (-not $sql -or $sql.Length -gt 200000) { return @{ ok = $true; history = @($script:History) } }
+      # 同じ SQL は重ねず、先頭に移す
+      $rest = @($script:History | Where-Object { $_.sql -cne $sql })
+      $script:History = @(@([pscustomobject]@{ sql = $sql; at = (Get-Date).ToString('o') }) + $rest | Select-Object -First $HISTORY_MAX)
       Save-Config
-      return @{ ok = $true; queries = @($script:Queries) }
+      return @{ ok = $true; history = @($script:History) }
     }
-    'deleteQuery' {
-      $name = [string]$req.name
-      $script:Queries = @($script:Queries | Where-Object { $_.name -ne $name })
+    'removeHistory' {
+      $at = [int]$req.at
+      $script:History = @(for ($i = 0; $i -lt $script:History.Count; $i++) { if ($i -ne $at) { $script:History[$i] } })
       Save-Config
-      return @{ ok = $true; queries = @($script:Queries) }
+      return @{ ok = $true; history = @($script:History) }
+    }
+    'clearHistory' {
+      $script:History = @()
+      Save-Config
+      return @{ ok = $true; history = @() }
+    }
+    'saveLibrary' {
+      $count = 0
+      $script:Library = ConvertTo-Library $req.library 0 ([ref]$count)
+      Save-Config
+      return @{ ok = $true; library = @($script:Library) }
     }
     'settings' {
       if ($req.theme -eq 'dark' -or $req.theme -eq 'light') { $script:Theme = [string]$req.theme; Save-Config }
@@ -329,7 +367,7 @@ function Send-Response($stream, [int]$status, [string]$type, [byte[]]$body, [has
 }
 
 function Send-Json($stream, $result) {
-  if ($result -is [string]) { $json = $result } else { $json = ConvertTo-Json -InputObject $result -Depth 6 -Compress }
+  if ($result -is [string]) { $json = $result } else { $json = ConvertTo-Json -InputObject $result -Depth 40 -Compress }
   Send-Response $stream 200 'application/json; charset=utf-8' ([Text.Encoding]::UTF8.GetBytes($json)) $null
 }
 
@@ -542,8 +580,42 @@ table.grid td.dim{color:var(--muted)}
 #sqlBox summary{cursor:pointer;color:var(--muted)}
 #sqlBox pre{margin:6px 0;max-height:160px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:12px/1.5 ui-monospace,Consolas,Menlo,monospace;white-space:pre-wrap}
 #sqlText{width:100%;height:100%;min-height:120px;padding:10px 12px;resize:none;font:13px/1.6 ui-monospace,Consolas,Menlo,monospace;border:0;border-radius:0;background:var(--bg)}
-.sql-tools{display:flex;align-items:center;gap:6px;padding:7px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
-.sql-tools select{min-width:220px;max-width:420px}
+/* 履歴と保存した SQL */
+.sql-wrap{flex:1;display:flex;min-height:0}
+.sql-side{width:270px;flex:none;display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--panel)}
+.sql-main{flex:1;min-width:0;display:flex;flex-direction:column;min-height:0}
+.ss-head{display:flex;align-items:center;justify-content:space-between;height:34px;padding:0 6px 0 12px;font-size:12px;font-weight:700;color:var(--muted);border-bottom:1px solid var(--line);background:var(--panel2);flex:none}
+.ss-list{overflow:auto;min-height:0}
+#histList{flex:0 0 38%;border-bottom:1px solid var(--line)}
+#libTree{flex:1;padding-bottom:20px}
+#libTree.drop-root{box-shadow:inset 0 0 0 2px var(--accent)}
+.ss-empty{padding:12px 14px;color:var(--muted);font-size:12px}
+.hrow{display:flex;align-items:center;gap:6px;padding:4px 6px 4px 12px;cursor:pointer;min-width:0}
+.hrow:hover{background:var(--hover)}
+.hrow .hs{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px ui-monospace,Consolas,Menlo,monospace}
+.hrow .ht{flex:none;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.ib{flex:none;width:22px;height:22px;padding:0;border:0;border-radius:4px;background:none;color:var(--muted);cursor:pointer;display:none;align-items:center;justify-content:center}
+.ib svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.hrow:hover .ib,.ib:focus-visible{display:flex}
+.hrow:hover .ht{display:none}
+.ib:hover{background:var(--panel2);color:var(--text)}
+@media (hover:none){.ib{display:flex}}
+.lrow{display:flex;align-items:center;gap:5px;height:26px;padding-right:8px;cursor:pointer;white-space:nowrap;min-width:0}
+.lrow:hover{background:var(--hover)}
+.lrow.sel{background:var(--accent-soft);color:var(--accent)}
+.lrow.drop{box-shadow:inset 0 0 0 2px var(--accent)}
+.lrow .tw{width:12px;flex:none;color:var(--muted);font-size:9px;text-align:center}
+.lrow .li{display:flex;flex:none}
+.lrow .li svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.lrow.folder .li{color:#c99a2e}
+.lrow .ln{overflow:hidden;text-overflow:ellipsis}
+.modal .ml{font-size:12px;color:var(--muted);margin-top:4px}
+.modal select.sel{width:100%;height:34px}
+#ctx{position:fixed;z-index:65;min-width:190px;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:4px;box-shadow:0 8px 28px rgba(0,0,0,.28)}
+#ctx button{display:block;width:100%;padding:6px 10px;border:0;border-radius:4px;background:none;cursor:pointer;text-align:left}
+#ctx button:hover,#ctx button:focus-visible{background:var(--hover);outline:0}
+#ctx button.danger{color:var(--danger)}
+#ctx hr{border:0;border-top:1px solid var(--line);margin:4px 0}
 .modal input.txt{width:100%;height:34px;font-size:14px}
 .sql-top{height:32%;min-height:120px;display:flex;flex-direction:column;border-bottom:1px solid var(--line)}
 kbd{font:11px ui-monospace,Consolas,Menlo,monospace;background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px}
@@ -635,14 +707,19 @@ kbd{font:11px ui-monospace,Consolas,Menlo,monospace;background:var(--panel2);bor
         <div class="grid-wrap" id="gridCols" hidden></div>
       </div>
       <div class="panel" id="p-sql" hidden>
-        <div class="sql-tools">
-          <select id="savedSql" class="sel" title="保存した SQL"></select>
-          <button id="saveSql" class="btn sm" title="入力中の SQL に名前を付けて保存します(Ctrl+S)">保存</button>
-          <button id="delSql" class="btn sm" title="選んでいる保存した SQL を削除します">削除</button>
-        </div>
+        <div class="sql-wrap">
+        <aside class="sql-side">
+          <div class="ss-head"><span>最近実行した SQL</span><button id="clearHist" class="btn sm ghost" title="履歴をすべて消す">消去</button></div>
+          <div id="histList" class="ss-list"></div>
+          <div class="ss-head"><span>保存した SQL</span><button id="newFolder" class="btn sm ghost" title="新しいフォルダを作る">+ フォルダ</button></div>
+          <div id="libTree" class="ss-list"></div>
+        </aside>
+        <div class="sql-main">
         <div class="sql-top"><textarea id="sqlText" class="txt" spellcheck="false" placeholder="SELECT * FROM 表名 WHERE ...&#10;&#10;Ctrl+Enter で実行します。実行できるのは SELECT と WITH で始まる1文だけです。"></textarea></div>
         <div class="bar" id="sqlBar"></div>
         <div class="grid-wrap" id="gridSql"><div class="empty">SQL を入力して「実行」を押してください。</div></div>
+        </div>
+        </div>
       </div>
     </div>
   </section>
@@ -1148,6 +1225,7 @@ async function runSql(offset) {
     S.sql.hasMore = res.rows.length > S.sql.limit; res.rows = res.rows.slice(0, S.sql.limit);
     S.sql.result = res;
     renderGrid($('#gridSql'), res, { offset: S.sql.offset, empty: '結果は 0 件です。' });
+    if (offset == null) addHistory(S.sql.run); // 実行に成功した SQL を履歴に残す(ページ送りは除く)
   } catch (e) {
     S.sql.result = null; const box = el('div', 'errbox', e.message); box.style.margin = '12px'; $('#gridSql').replaceChildren(box);
   }
@@ -1168,65 +1246,207 @@ $('#sqlText').addEventListener('keydown', (e) => {
   else if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); document.execCommand('insertText', false, '    '); }
 });
 
-/* ---------- SQL の保存 ---------- */
-/* 保存先は PowerShell 側の設定ファイル。ブラウザの保存領域は起動ごとに変わるので使わない */
-let queries = [];
-function fillQueries(selected) {
-  const sel = $('#savedSql');
-  sel.replaceChildren(new Option(queries.length ? '(保存した SQL を選ぶ)' : '(保存した SQL はありません)', ''));
-  for (const q of queries) sel.append(new Option(q.name, q.name));
-  sel.value = selected && queries.some((q) => q.name === selected) ? selected : '';
-  $('#delSql').disabled = !sel.value;
+/* ---------- 履歴と保存した SQL ---------- */
+/* 保存先は PowerShell 側の設定ファイル。ブラウザの保存領域は起動ごとに変わるので使わない。
+   履歴は実行に成功した SQL を新しい順に持つ。保存した SQL はフォルダで分けた木の形で持つ */
+let sqlHistory = [], library = [];
+const ICON = {
+  folder: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  query: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg>',
+  save: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/></svg>',
+};
+const oneLine = (sql) => sql.replace(/\s+/g, ' ').trim();
+/** エディタの SQL を置き換える。入力中の SQL が履歴にも保存した SQL にもなければ、確かめてから */
+function allSql(list = library) { return list.flatMap((n) => (n.type === 'folder' ? allSql(n.children) : [n.sql])); }
+function loadSql(sql) {
+  const cur = $('#sqlText').value.trim();
+  if (cur && cur !== sql && !sqlHistory.some((h) => h.sql === cur) && !allSql().includes(cur) && !confirm('入力中の SQL を置き換えますか?')) return false;
+  $('#sqlText').value = sql; $('#sqlText').focus();
+  return true;
 }
-/** 名前を入れてもらう小さな画面。キャンセルなら null を返す */
-function askName(title, value) {
+
+/* 履歴 */
+function renderHistory() {
+  const box = $('#histList'); box.replaceChildren();
+  $('#clearHist').disabled = !sqlHistory.length;
+  if (!sqlHistory.length) { box.append(el('div', 'ss-empty', 'SQL を実行すると、ここに残ります。')); return; }
+  sqlHistory.forEach((h, i) => {
+    const r = el('div', 'hrow'); r.title = h.sql; r.dataset.i = i;
+    const d = new Date(h.at), p = (x) => String(x).padStart(2, '0');
+    const save = el('button', 'ib'); save.type = 'button'; save.innerHTML = ICON.save; save.title = 'この SQL を保存'; save.setAttribute('aria-label', 'この SQL を保存');
+    const del = el('button', 'ib', '×'); del.type = 'button'; del.title = '履歴から消す'; del.setAttribute('aria-label', '履歴から消す');
+    r.append(el('span', 'hs', oneLine(h.sql)), el('span', 'ht', isNaN(d) ? '' : `${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`), save, del);
+    r.onclick = (e) => { if (!e.target.closest('.ib')) loadSql(h.sql); };
+    save.onclick = () => saveFromHistory(h);
+    del.onclick = async () => { try { sqlHistory = (await api('removeHistory', { at: i }, true)).history || []; renderHistory(); } catch (er) { toast(er.message, true); } };
+    box.append(r);
+  });
+}
+$('#clearHist').onclick = async () => {
+  if (!confirm('最近実行した SQL の履歴をすべて消しますか?(保存した SQL は消えません)')) return;
+  try { sqlHistory = (await api('clearHistory', {}, true)).history || []; renderHistory(); } catch (e) { toast(e.message, true); }
+};
+async function addHistory(sql) {
+  try { sqlHistory = (await api('addHistory', { sql }, true)).history || sqlHistory; renderHistory(); } catch { /* 履歴が残せなくても実行結果は見られる */ }
+}
+
+/* 保存した SQL の木 */
+const folders = (list = library, depth = 0, out = []) => { for (const n of list) if (n.type === 'folder') { out.push({ n, depth }); folders(n.children, depth + 1, out); } return out; };
+/** n を含むリスト(親の children か最上位)を返す */
+function holderOf(target, list = library) {
+  if (list.includes(target)) return list;
+  for (const n of list) if (n.type === 'folder') { const h = holderOf(target, n.children); if (h) return h; }
+  return null;
+}
+const contains = (folder, target) => folder.type === 'folder' && folder.children.some((c) => c === target || contains(c, target));
+const depthOf = (target, list = library, d = 0) => { for (const n of list) { if (n === target) return d; if (n.type === 'folder') { const x = depthOf(target, n.children, d + 1); if (x >= 0) return x; } } return -1; };
+const heightOf = (n) => (n.type === 'folder' ? 1 + Math.max(0, ...n.children.map(heightOf)) : 0);
+const MAX_DEPTH = 8;
+let selected = null; // エディタに開いている保存した SQL
+async function persist() {
+  try { library = (await api('saveLibrary', { library }, true)).library || library; } catch (e) { toast(e.message, true); }
+  renderLibrary();
+}
+function renderLibrary() {
+  const box = $('#libTree'); box.replaceChildren();
+  if (!library.length) box.append(el('div', 'ss-empty', '履歴の「保存」から SQL を保存できます。'));
+  const walk = (list, depth) => {
+    for (const n of list) {
+      const r = el('div', `lrow ${n.type}${n === selected ? ' sel' : ''}`); r.draggable = true; r.style.paddingLeft = `${8 + depth * 16}px`;
+      r._node = n; r.title = n.type === 'query' ? n.sql : n.name;
+      const tw = el('span', 'tw', n.type === 'folder' ? (n.open ? '▼' : '▶') : '');
+      const ic = el('span', 'li'); ic.innerHTML = ICON[n.type];
+      r.append(tw, ic, el('span', 'ln', n.name));
+      r.onclick = () => {
+        if (n.type === 'folder') { n.open = !n.open; persist(); return; }
+        if (loadSql(n.sql)) { selected = n; renderLibrary(); }
+      };
+      box.append(r);
+      if (n.type === 'folder' && n.open) walk(n.children, depth + 1);
+    }
+  };
+  walk(library, 0);
+}
+/** 名前とフォルダを入れてもらう画面。folders を渡すとフォルダを選ぶ欄も出す。キャンセルなら null */
+function askNode(title, value, withFolders, current) {
   return new Promise((resolve) => {
     const ov = el('div', 'overlay'), m = el('div', 'modal'), mb = el('div', 'mb'), mf = el('div', 'mf');
-    const input = el('input', 'txt'); input.value = value || ''; input.maxLength = 100; input.placeholder = '例: 月別の売上';
-    const no = el('button', 'btn', 'キャンセル'), yes = el('button', 'btn primary', '保存');
+    const input = el('input', 'txt'); input.value = value || ''; input.maxLength = 100; input.placeholder = '名前';
+    let sel = null;
+    mb.append(el('label', 'ml', '名前'), input);
+    if (withFolders) {
+      sel = el('select', 'sel'); sel.append(new Option('(いちばん上)', ''));
+      folders().forEach((f, i) => { if (f.depth < MAX_DEPTH) sel.append(new Option(`${'　'.repeat(f.depth)}${f.n.name}`, String(i))); });
+      const at = folders().findIndex((f) => f.n === current); sel.value = at >= 0 ? String(at) : '';
+      mb.append(el('label', 'ml', '保存先のフォルダ'), sel);
+    }
+    const no = el('button', 'btn', 'キャンセル'), yes = el('button', 'btn primary', withFolders ? '保存' : 'OK');
     const done = (v) => { ov.remove(); resolve(v); };
     no.onclick = () => done(null);
-    yes.onclick = () => { if (input.value.trim()) done(input.value.trim()); else input.focus(); };
+    yes.onclick = () => {
+      if (!input.value.trim()) { input.focus(); return; }
+      done({ name: input.value.trim(), folder: sel && sel.value !== '' ? folders()[+sel.value].n : null });
+    };
     input.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) yes.click(); };
     ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') done(null); });
     ov.addEventListener('mousedown', (e) => { if (e.target === ov) done(null); });
-    mb.append(input); mf.append(no, yes); m.append(el('h2', '', title), mb, mf); ov.append(m);
+    mf.append(no, yes); m.append(el('h2', '', title), mb, mf); ov.append(m);
     document.body.append(ov); input.focus(); input.select();
   });
 }
-async function saveSql() {
-  const sql = $('#sqlText').value.trim();
-  if (!sql) { toast('保存する SQL を入力してください', true); return; }
-  const current = $('#savedSql').value;
-  const name = await askName('SQL に名前を付けて保存', current);
-  if (!name) { $('#sqlText').focus(); return; }
-  if (name !== current && queries.some((q) => q.name === name) && !confirm(`「${name}」は既にあります。上書きしますか?`)) return;
-  try {
-    queries = (await api('saveQuery', { name, sql })).queries || [];
-    fillQueries(name);
-    toast(`「${name}」を保存しました`);
-  } catch (e) { toast(e.message, true); }
-  $('#sqlText').focus();
+let lastFolder = null; // 前回保存したフォルダを次も初めに選ぶ
+async function saveFromHistory(h) {
+  const r = await askNode('SQL を保存', oneLine(h.sql).slice(0, 40), true, holderOf(lastFolder) ? lastFolder : null);
+  if (!r) return;
+  const node = { type: 'query', name: r.name, sql: h.sql };
+  if (r.folder) { r.folder.children.push(node); r.folder.open = true; } else library.push(node);
+  lastFolder = r.folder; selected = node;
+  await persist();
+  toast(`「${r.name}」を保存しました`);
 }
-$('#saveSql').onclick = saveSql;
-$('#savedSql').onchange = () => {
-  const q = queries.find((x) => x.name === $('#savedSql').value);
-  $('#delSql').disabled = !q;
-  if (!q) return;
-  const text = $('#sqlText').value.trim();
-  // 入力中の SQL がどれにも保存されていなければ、置き換えてよいか確かめる
-  if (text && text !== q.sql && !queries.some((x) => x.sql === text) && !confirm('入力中の SQL を、保存した SQL で置き換えますか?')) { fillQueries(''); return; }
-  $('#sqlText').value = q.sql;
-  $('#sqlText').focus();
-};
-$('#delSql').onclick = async () => {
-  const name = $('#savedSql').value;
-  if (!name || !confirm(`保存した SQL「${name}」を削除しますか?`)) return;
-  try { queries = (await api('deleteQuery', { name })).queries || []; fillQueries(''); toast('削除しました'); } catch (e) { toast(e.message, true); }
-};
-$('#sqlText').addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyS') { e.preventDefault(); saveSql(); }
+async function newFolder(parent) {
+  if (parent && depthOf(parent) + 1 >= MAX_DEPTH) { toast(`フォルダは ${MAX_DEPTH} 階層までです`, true); return; }
+  const r = await askNode('新しいフォルダ', '新しいフォルダ');
+  if (!r) return;
+  const node = { type: 'folder', name: r.name, open: true, children: [] };
+  if (parent) { parent.children.push(node); parent.open = true; } else library.push(node);
+  await persist();
+}
+async function renameNode(n) {
+  const r = await askNode('名前の変更', n.name);
+  if (!r || r.name === n.name) return;
+  n.name = r.name; await persist();
+}
+async function removeNode(n) {
+  const count = n.type === 'folder' ? allSql(n.children).length : 0;
+  if (!confirm(n.type === 'folder' ? `フォルダ「${n.name}」${count ? `と、中の SQL ${count} 件` : ''}を削除しますか?` : `「${n.name}」を削除しますか?`)) return;
+  const h = holderOf(n); h.splice(h.indexOf(n), 1);
+  if (selected && (selected === n || contains(n, selected))) selected = null;
+  await persist();
+}
+$('#newFolder').onclick = () => newFolder(null);
+
+/* 右クリックメニュー */
+function hideMenu() { const m = $('#ctx'); if (m) m.remove(); }
+function showMenu(x, y, items) {
+  hideMenu();
+  const m = el('div'); m.id = 'ctx'; m.setAttribute('role', 'menu');
+  for (const it of items) {
+    if (it === '-') { m.append(el('hr')); continue; }
+    const b = el('button', it.danger ? 'danger' : '', it.label); b.type = 'button'; b.setAttribute('role', 'menuitem');
+    b.onclick = () => { hideMenu(); it.run(); };
+    m.append(b);
+  }
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = `${Math.min(x, innerWidth - r.width - 6)}px`; m.style.top = `${Math.min(y, innerHeight - r.height - 6)}px`;
+  m.querySelector('button').focus();
+}
+document.addEventListener('mousedown', (e) => { if (!e.target.closest('#ctx')) hideMenu(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideMenu(); });
+$('#libTree').addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  const r = e.target.closest('.lrow'), n = r && r._node;
+  if (!n) { showMenu(e.clientX, e.clientY, [{ label: '新しいフォルダ', run: () => newFolder(null) }]); return; }
+  const items = n.type === 'folder'
+    ? [{ label: 'この中に新しいフォルダ', run: () => newFolder(n) }, { label: n.open ? '閉じる' : '開く', run: () => { n.open = !n.open; persist(); } }]
+    : [{ label: 'エディタで開く', run: () => { if (loadSql(n.sql)) { selected = n; renderLibrary(); } } }];
+  items.push({ label: '名前の変更', run: () => renameNode(n) }, '-', { label: '削除', danger: true, run: () => removeNode(n) });
+  showMenu(e.clientX, e.clientY, items);
 });
+
+/* ドラッグでフォルダへ移す。フォルダ以外の場所に落とすと、いちばん上に移す */
+let dragging = null;
+const tree = $('#libTree');
+tree.addEventListener('dragstart', (e) => { const r = e.target.closest('.lrow'); if (!r) return; dragging = r._node; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', dragging.name); });
+const dropOf = (e) => {
+  if (!dragging) return null;
+  const r = e.target.closest('.lrow'), n = r && r._node;
+  const into = n && n.type === 'folder' ? n : null; // 項目の上なら、その項目と同じ場所
+  const dest = into || (n ? (holderOf(n) === library ? null : folders().find((f) => f.n.children === holderOf(n)).n) : null);
+  if (dest === dragging || (dest && contains(dragging, dest))) return null; // 自分の中には移せない
+  if ((dest ? depthOf(dest) + 1 : 0) + heightOf(dragging) > MAX_DEPTH) return null;
+  return { row: into ? r : null, dest };
+};
+tree.addEventListener('dragover', (e) => {
+  const d = dropOf(e);
+  tree.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop'));
+  tree.classList.remove('drop-root');
+  if (!d) return;
+  e.preventDefault();
+  if (d.row) d.row.classList.add('drop'); else if (!d.dest) tree.classList.add('drop-root');
+});
+tree.addEventListener('dragleave', () => { tree.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop')); tree.classList.remove('drop-root'); });
+tree.addEventListener('drop', async (e) => {
+  const d = dropOf(e), n = dragging;
+  e.preventDefault(); dragging = null;
+  tree.querySelectorAll('.drop').forEach((x) => x.classList.remove('drop')); tree.classList.remove('drop-root');
+  if (!d || holderOf(n) === (d.dest ? d.dest.children : library)) return;
+  const h = holderOf(n); h.splice(h.indexOf(n), 1);
+  if (d.dest) { d.dest.children.push(n); d.dest.open = true; } else library.push(n);
+  await persist();
+});
+tree.addEventListener('dragend', () => { dragging = null; });
 
 /* ---------- CSV に保存 ---------- */
 async function exportCsv(sql, base) {
@@ -1278,8 +1498,8 @@ async function boot() {
     const st = await api('state');
     if (st.theme) setTheme(st.theme);
     profiles = st.profiles || [];
-    queries = st.queries || [];
-    fillQueries('');
+    sqlHistory = st.history || []; library = st.library || [];
+    renderHistory(); renderLibrary();
     if (!st.sqlplus) { $('#sqlplusWarn').textContent = 'sqlplus.exe が見つかりません。Oracle Client がインストールされているか、PATH を確認してください。場所を指定するときは、-SqlPlus "C:\\oracle\\...\\sqlplus.exe" を付けて起動し直してください。'; $('#sqlplusWarn').hidden = false; }
     if (st.connected) { fillProfiles(st.connected.name); await enterApp({ user: st.connected.current || st.connected.user, connect: st.connected.connect }); }
     else { fillProfiles(profiles[0] ? profiles[0].name : ''); $('#profile').onchange(); showLogin(); }

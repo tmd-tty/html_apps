@@ -265,53 +265,96 @@ const nRuns = srv.log().length;
 await raw(port, { headers: { 'X-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ sql: 'UPDATE emp SET sal = 0', offset: 0, limit: 10 }), p: '/api/run' });
 ok('server enforces select-only even without the page', srv.log().length === nRuns);
 
-// ---- SQL の保存 ----
+// ---- 履歴と保存した SQL ----
 const cfgNow = () => JSON.parse(fs.readFileSync(path.join(srv.home, 'html_apps', 'db-viewer', 'settings.json'), 'utf8'));
-ok('saved SQL list starts empty', (await page.$$eval('#savedSql option', (o) => o.map((x) => x.textContent).join())) === '(保存した SQL はありません)' && await page.$eval('#delSql', (b) => b.disabled));
-await page.fill('#sqlText', 'SELECT 1 AS X\nFROM dual');
-await page.click('#saveSql');
+const hist = () => page.$$eval('#histList .hrow .hs', (e) => e.map((x) => x.textContent));
+const treeRows = () => page.$$eval('#libTree .lrow', (e) => e.map((x) => `${(parseInt(x.style.paddingLeft) - 8) / 16}:${x.classList.contains('folder') ? '[' + x.querySelector('.ln').textContent + ']' : x.querySelector('.ln').textContent}`).join(' '));
+ok('only successful runs are kept in the history, newest first', (await hist()).join('|') === `SELECT 'a;b' AS "x;y" FROM dual -- ; ok|SELECT 1 AS X FROM dual;`, (await hist()).join('|'));
+await runSql('SELECT 1 AS X FROM dual;');
+ok('running the same SQL again moves it to the top without duplicating', (await hist()).join('|') === `SELECT 1 AS X FROM dual;|SELECT 'a;b' AS "x;y" FROM dual -- ; ok`, (await hist()).join('|'));
+ok('history saved in the settings file with time', cfgNow().history.length === 2 && !isNaN(Date.parse(cfgNow().history[0].at)));
+await page.fill('#sqlText', '');
+await page.click('#histList .hrow:nth-child(2) .hs');
+ok('clicking a history item loads it into the editor', (await page.inputValue('#sqlText')).startsWith("SELECT 'a;b'"));
+ok('library starts empty with a hint', (await page.textContent('#libTree')).includes('履歴の「保存」'));
+// フォルダを作る
+await page.click('#newFolder');
 await page.waitForSelector('.modal input.txt');
-await page.fill('.modal input.txt', '確認用');
+await page.fill('.modal input.txt', '月次');
 await page.click('.modal .btn.primary');
-await page.waitForFunction(() => document.getElementById('savedSql').value === '確認用');
-ok('save with a name: selected in the list and written to the settings file', cfgNow().queries.length === 1 && cfgNow().queries[0].name === '確認用' && cfgNow().queries[0].sql === 'SELECT 1 AS X\nFROM dual', JSON.stringify(cfgNow().queries));
-await page.fill('#sqlText', "SELECT 'b' AS Y FROM dual");
-await page.focus('#sqlText');
-await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+s`);
+await page.waitForFunction(() => document.querySelectorAll('#libTree .lrow').length === 1);
+ok('new folder at the top level', (await treeRows()) === '0:[月次]');
+// 履歴から保存する(フォルダを選ぶ)
+await page.hover('#histList .hrow:nth-child(1)');
+await page.click('#histList .hrow:nth-child(1) .ib[title="この SQL を保存"]');
+await page.waitForSelector('.modal select.sel');
+ok('save dialog suggests the first line as the name', (await page.inputValue('.modal input.txt')) === 'SELECT 1 AS X FROM dual;');
+await page.fill('.modal input.txt', '件数確認');
+await page.selectOption('.modal select.sel', { label: '月次' });
+await page.click('.modal .btn.primary');
+await page.waitForFunction(() => document.querySelectorAll('#libTree .lrow').length === 2);
+ok('saved into the chosen folder, folder opened', (await treeRows()) === '0:[月次] 1:件数確認', await treeRows());
+ok('library written as a tree', JSON.stringify(cfgNow().library) === JSON.stringify([{ type: 'folder', name: '月次', open: true, children: [{ type: 'query', name: '件数確認', sql: 'SELECT 1 AS X FROM dual;' }] }]), JSON.stringify(cfgNow().library));
+// 入れ子のフォルダ(右クリック)
+await page.click('#libTree .lrow.folder', { button: 'right' });
+await page.click('#ctx button:has-text("この中に新しいフォルダ")');
 await page.waitForSelector('.modal input.txt');
-ok('Ctrl+S opens the save dialog with the current name', (await page.inputValue('.modal input.txt')) === '確認用');
-await page.fill('.modal input.txt', '二つ目');
+await page.fill('.modal input.txt', '詳細');
 await page.keyboard.press('Enter');
-await page.waitForFunction(() => document.getElementById('savedSql').options.length === 3);
-ok('second query saved after the first', cfgNow().queries.map((q) => q.name).join() === '確認用,二つ目');
-page.once('dialog', (d) => d.accept());
-await page.fill('#sqlText', '入力中のもの');
-await page.selectOption('#savedSql', '確認用');
-ok('choosing a saved SQL loads it (after confirming)', (await page.inputValue('#sqlText')) === 'SELECT 1 AS X\nFROM dual');
-await page.selectOption('#savedSql', '二つ目');
-ok('switching between saved SQL needs no confirmation', (await page.inputValue('#sqlText')) === "SELECT 'b' AS Y FROM dual");
-await page.press('#sqlText', 'Control+Enter');
-await page.waitForTimeout(400);
-ok('loaded SQL runs', !(await page.textContent('#gridSql')).includes('ORA-') && (await page.$$('#gridSql table')).length === 1);
-await page.fill('#sqlText', "SELECT 'c' FROM dual");
-page.once('dialog', (d) => d.accept());
-await page.click('#saveSql');
+await page.waitForFunction(() => document.querySelectorAll('#libTree .lrow').length === 3);
+ok('nested folder from the context menu', (await treeRows()) === '0:[月次] 1:件数確認 1:[詳細]', await treeRows());
+// ドラッグで移す
+const dndTree = (from, to) => page.evaluate(([from, to]) => {
+  const rows = [...document.querySelectorAll('#libTree .lrow')], find = (n) => (n ? rows.find((r) => r.querySelector('.ln').textContent === n) : document.getElementById('libTree'));
+  const src = find(from), dst = find(to), dt = new DataTransfer();
+  const fire = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+  fire(src, 'dragstart'); fire(dst, 'dragover'); fire(dst, 'drop'); fire(src, 'dragend');
+}, [from, to]);
+await dndTree('件数確認', '詳細');
+await page.waitForFunction(() => document.querySelectorAll('#libTree .lrow')[2]?.style.paddingLeft === '40px');
+ok('drag a query onto a folder moves it inside', (await treeRows()) === '0:[月次] 1:[詳細] 2:件数確認', await treeRows());
+await dndTree('件数確認', null);
+await page.waitForFunction(() => document.querySelectorAll('#libTree .lrow')[2]?.style.paddingLeft === '8px');
+ok('drop on empty space moves it to the top level', (await treeRows()) === '0:[月次] 1:[詳細] 0:件数確認', await treeRows());
+const before = await treeRows();
+await dndTree('月次', '詳細');
+await page.waitForTimeout(200);
+ok('a folder cannot be moved into itself', (await treeRows()) === before);
+// 名前の変更と、開く
+await page.click('#libTree .lrow:has-text("件数確認")', { button: 'right' });
+await page.click('#ctx button:has-text("名前の変更")');
 await page.waitForSelector('.modal input.txt');
-await page.fill('.modal input.txt', '確認用');
-await page.click('.modal .btn.primary');
-await page.waitForTimeout(300);
-ok('same name overwrites in place after confirming', cfgNow().queries.map((q) => `${q.name}=${q.sql}`).join('|') === "確認用=SELECT 'c' FROM dual|二つ目=SELECT 'b' AS Y FROM dual", JSON.stringify(cfgNow().queries));
-await page.click('#saveSql');
-await page.waitForSelector('.modal input.txt');
-await page.keyboard.press('Escape');
-ok('cancel saves nothing', !(await page.$('.modal')) && cfgNow().queries.length === 2);
+await page.fill('.modal input.txt', '件数');
+await page.keyboard.press('Enter');
+await page.waitForFunction(() => [...document.querySelectorAll('#libTree .ln')].some((x) => x.textContent === '件数'));
+ok('rename', cfgNow().library.some((n) => n.name === '件数'));
+await page.fill('#sqlText', '書きかけの SQL');
 page.once('dialog', (d) => d.accept());
-await page.selectOption('#savedSql', '二つ目');
-await page.click('#delSql');
-await page.waitForTimeout(300);
-ok('delete removes it from the list and the file', cfgNow().queries.map((q) => q.name).join() === '確認用' && (await page.$$eval('#savedSql option', (o) => o.length)) === 2);
-ok('server rejects an empty name', JSON.parse((await raw(port, { headers: { 'X-Token': token }, p: '/api/saveQuery', body: JSON.stringify({ name: ' ', sql: 'SELECT 1 FROM dual' }) })).body).ok === false);
-ok('profiles kept when saving queries', cfgNow().profiles.length === 1);
+await page.click('#libTree .lrow:has-text("件数")');
+ok('clicking a saved SQL loads it (asks before replacing unsaved text)', (await page.inputValue('#sqlText')) === 'SELECT 1 AS X FROM dual;' && await page.$eval('#libTree .lrow.sel .ln', (e) => e.textContent) === '件数');
+await page.click('#libTree .lrow.folder:has-text("月次") .tw');
+await page.waitForFunction(() => document.querySelectorAll('#libTree .lrow').length === 2);
+ok('folders open and close', (await treeRows()) === '0:[月次] 0:件数');
+// 削除
+page.once('dialog', (d) => { ok('delete asks first', d.message().includes('月次')); d.accept(); });
+await page.click('#libTree .lrow:has-text("月次")', { button: 'right' });
+await page.click('#ctx button:has-text("削除")');
+await page.waitForFunction(() => document.querySelectorAll('#libTree .lrow').length === 1);
+ok('folder deleted with its contents', JSON.stringify(cfgNow().library.map((n) => n.name)) === '["件数"]');
+// 履歴を消す
+await page.hover('#histList .hrow:nth-child(2)');
+await page.click('#histList .hrow:nth-child(2) .ib[title="履歴から消す"]');
+await page.waitForFunction(() => document.querySelectorAll('#histList .hrow').length === 1);
+ok('remove one history item', cfgNow().history.length === 1);
+// サーバー側の検証
+const lib = (library) => raw(port, { headers: { 'X-Token': token }, p: '/api/saveLibrary', body: JSON.stringify({ library }) }).then((r) => JSON.parse(r.body));
+let deep = { type: 'query', name: 'q', sql: 'SELECT 1 FROM dual' };
+for (let k = 0; k < 9; k++) deep = { type: 'folder', name: `f${k}`, children: [deep] };
+ok('server rejects folders deeper than 8', (await lib([deep])).ok === false);
+const clean = await lib([{ type: 'query', name: '件数', sql: 'SELECT 1 AS X FROM dual;' }, { type: 'query', name: '', sql: 'x' }, { type: 'evil', name: 'e' }, { type: 'folder', name: '空', children: [] }]);
+ok('server drops invalid nodes', clean.ok && JSON.stringify(clean.library.map((n) => n.name)) === '["件数","空"]', JSON.stringify(clean));
+await page.click('#clearHist');
+ok('profiles kept when saving the library', cfgNow().profiles.length === 1);
 
 // ---- テーマ・切断 ----
 const theme0 = await page.evaluate(() => document.documentElement.dataset.theme);
@@ -336,7 +379,7 @@ const old = await start({ MOCK_NO_CSV: '1', APPDATA: srv.home }); // 同じ設�
 const p2 = await ctx.newPage();
 await p2.goto(old.url);
 await p2.waitForSelector('#login:not([hidden])');
-ok('saved SQL and profiles are read back after a restart', (await p2.$$eval('#savedSql option', (o) => o.map((x) => x.value))).includes('確認用') && (await p2.$$eval('#profile option', (o) => o.map((x) => x.value))).includes('販売(参照用)'));
+ok('history and saved SQL are read back after a restart', JSON.parse((await raw(+new URL(old.url).port, { headers: { 'X-Token': new URL(old.url).hash.slice(3) } })).body).library.some((n) => n.name === '件数') && (await p2.$$eval('#profile option', (o) => o.map((x) => x.value))).includes('販売(参照用)'));
 await p2.fill('#cUser', 'scott'); await p2.fill('#cPass', 'tiger'); await p2.uncheck('#cSave');
 await p2.click('#btnConnect');
 await p2.waitForSelector('#app:not([hidden])');
@@ -347,6 +390,16 @@ ok('html fallback parses the same values', old.log().at(-1).script.includes('SET
 ok('profile not saved when unchecked', JSON.parse(fs.readFileSync(path.join(srv.home, 'html_apps', 'db-viewer', 'settings.json'), 'utf8')).profiles.length === 1);
 old.proc.kill();
 await exited(old.proc);
+
+// ---- 以前の形(フォルダのない一覧)で保存した SQL は、いちばん上に移す ----
+const legacyHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dbv-legacy-'));
+fs.mkdirSync(path.join(legacyHome, 'html_apps', 'db-viewer'), { recursive: true });
+fs.writeFileSync(path.join(legacyHome, 'html_apps', 'db-viewer', 'settings.json'), JSON.stringify({ theme: 'light', profiles: [], queries: [{ name: '旧A', sql: 'SELECT 1 FROM dual' }, { name: '旧B', sql: 'SELECT 2 FROM dual' }] }));
+const leg = await start({ APPDATA: legacyHome });
+const lst = JSON.parse((await raw(+new URL(leg.url).port, { headers: { 'X-Token': new URL(leg.url).hash.slice(3) } })).body);
+ok('old saved SQL list becomes top-level items in the library', JSON.stringify(lst.library) === JSON.stringify([{ type: 'query', name: '旧A', sql: 'SELECT 1 FROM dual' }, { type: 'query', name: '旧B', sql: 'SELECT 2 FROM dual' }]) && Array.isArray(lst.history) && lst.history.length === 0, JSON.stringify(lst.library));
+leg.proc.kill();
+await exited(leg.proc);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 await browser.close().catch(() => {});
