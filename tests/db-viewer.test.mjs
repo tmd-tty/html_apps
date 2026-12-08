@@ -209,6 +209,54 @@ const nRuns = srv.log().length;
 await raw(port, { headers: { 'X-Token': token, 'Content-Type': 'application/json' }, body: JSON.stringify({ sql: 'UPDATE emp SET sal = 0', offset: 0, limit: 10 }), p: '/api/run' });
 ok('server enforces select-only even without the page', srv.log().length === nRuns);
 
+// ---- SQL の保存 ----
+const cfgNow = () => JSON.parse(fs.readFileSync(path.join(srv.home, 'html_apps', 'db-viewer', 'settings.json'), 'utf8'));
+ok('saved SQL list starts empty', (await page.$$eval('#savedSql option', (o) => o.map((x) => x.textContent).join())) === '(保存した SQL はありません)' && await page.$eval('#delSql', (b) => b.disabled));
+await page.fill('#sqlText', 'SELECT 1 AS X\nFROM dual');
+await page.click('#saveSql');
+await page.waitForSelector('.modal input.txt');
+await page.fill('.modal input.txt', '確認用');
+await page.click('.modal .btn.primary');
+await page.waitForFunction(() => document.getElementById('savedSql').value === '確認用');
+ok('save with a name: selected in the list and written to the settings file', cfgNow().queries.length === 1 && cfgNow().queries[0].name === '確認用' && cfgNow().queries[0].sql === 'SELECT 1 AS X\nFROM dual', JSON.stringify(cfgNow().queries));
+await page.fill('#sqlText', "SELECT 'b' AS Y FROM dual");
+await page.focus('#sqlText');
+await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+s`);
+await page.waitForSelector('.modal input.txt');
+ok('Ctrl+S opens the save dialog with the current name', (await page.inputValue('.modal input.txt')) === '確認用');
+await page.fill('.modal input.txt', '二つ目');
+await page.keyboard.press('Enter');
+await page.waitForFunction(() => document.getElementById('savedSql').options.length === 3);
+ok('second query saved after the first', cfgNow().queries.map((q) => q.name).join() === '確認用,二つ目');
+page.once('dialog', (d) => d.accept());
+await page.fill('#sqlText', '入力中のもの');
+await page.selectOption('#savedSql', '確認用');
+ok('choosing a saved SQL loads it (after confirming)', (await page.inputValue('#sqlText')) === 'SELECT 1 AS X\nFROM dual');
+await page.selectOption('#savedSql', '二つ目');
+ok('switching between saved SQL needs no confirmation', (await page.inputValue('#sqlText')) === "SELECT 'b' AS Y FROM dual");
+await page.press('#sqlText', 'Control+Enter');
+await page.waitForTimeout(400);
+ok('loaded SQL runs', !(await page.textContent('#gridSql')).includes('ORA-') && (await page.$$('#gridSql table')).length === 1);
+await page.fill('#sqlText', "SELECT 'c' FROM dual");
+page.once('dialog', (d) => d.accept());
+await page.click('#saveSql');
+await page.waitForSelector('.modal input.txt');
+await page.fill('.modal input.txt', '確認用');
+await page.click('.modal .btn.primary');
+await page.waitForTimeout(300);
+ok('same name overwrites in place after confirming', cfgNow().queries.map((q) => `${q.name}=${q.sql}`).join('|') === "確認用=SELECT 'c' FROM dual|二つ目=SELECT 'b' AS Y FROM dual", JSON.stringify(cfgNow().queries));
+await page.click('#saveSql');
+await page.waitForSelector('.modal input.txt');
+await page.keyboard.press('Escape');
+ok('cancel saves nothing', !(await page.$('.modal')) && cfgNow().queries.length === 2);
+page.once('dialog', (d) => d.accept());
+await page.selectOption('#savedSql', '二つ目');
+await page.click('#delSql');
+await page.waitForTimeout(300);
+ok('delete removes it from the list and the file', cfgNow().queries.map((q) => q.name).join() === '確認用' && (await page.$$eval('#savedSql option', (o) => o.length)) === 2);
+ok('server rejects an empty name', JSON.parse((await raw(port, { headers: { 'X-Token': token }, p: '/api/saveQuery', body: JSON.stringify({ name: ' ', sql: 'SELECT 1 FROM dual' }) })).body).ok === false);
+ok('profiles kept when saving queries', cfgNow().profiles.length === 1);
+
 // ---- テーマ・切断 ----
 const theme0 = await page.evaluate(() => document.documentElement.dataset.theme);
 await page.click('#btnTheme');
@@ -228,10 +276,11 @@ await page.waitForSelector('#ended:not([hidden])');
 ok('quit stops PowerShell', await exited(srv.proc));
 
 // ---- 古い sqlplus(CSV 形式なし)では HTML 形式で受け取る ----
-const old = await start({ MOCK_NO_CSV: '1' });
+const old = await start({ MOCK_NO_CSV: '1', APPDATA: srv.home }); // 同じ設定フォルダで起動し直す
 const p2 = await ctx.newPage();
 await p2.goto(old.url);
 await p2.waitForSelector('#login:not([hidden])');
+ok('saved SQL and profiles are read back after a restart', (await p2.$$eval('#savedSql option', (o) => o.map((x) => x.value))).includes('確認用') && (await p2.$$eval('#profile option', (o) => o.map((x) => x.value))).includes('販売(参照用)'));
 await p2.fill('#cUser', 'scott'); await p2.fill('#cPass', 'tiger'); await p2.uncheck('#cSave');
 await p2.click('#btnConnect');
 await p2.waitForSelector('#app:not([hidden])');
@@ -239,7 +288,7 @@ await p2.click('.trow[data-name="EMP"]');
 await p2.waitForSelector('#gridData table');
 const c2 = await p2.$$eval('#gridData tbody tr', (trs) => trs.slice(0, 5).map((tr) => [...tr.children].map((td) => td.textContent)));
 ok('html fallback parses the same values', old.log().at(-1).script.includes('SET MARKUP HTML ON') && c2[1][2] === 'A,"B"' && c2[0][4] === '0.5' && c2[4][5] === 'NULL', JSON.stringify(c2.slice(0, 2)));
-ok('profile not saved when unchecked', !fs.existsSync(path.join(old.home, 'html_apps', 'db-viewer', 'settings.json')));
+ok('profile not saved when unchecked', JSON.parse(fs.readFileSync(path.join(srv.home, 'html_apps', 'db-viewer', 'settings.json'), 'utf8')).profiles.length === 1);
 old.proc.kill();
 await exited(old.proc);
 

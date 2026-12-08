@@ -26,7 +26,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\db-viewer.ps1
 ユーザー名、パスワード、接続先(`dbserver:1521/ORCLPDB` のような形式か、TNS 名)を入力して「接続」を押します。
 
 - 「この接続を保存する」にチェックを入れると、次回から一覧で選べます。保存するのは名前、ユーザー名、接続先だけで、パスワードは保存しません
-- 保存先は `%APPDATA%\html_apps\db-viewer\settings.json` です。テーマの設定も同じファイルに保存します
+- 保存先は `%APPDATA%\html_apps\db-viewer\settings.json` です。テーマの設定と保存した SQL も同じファイルに保存します
 
 ## 使い方
 
@@ -39,6 +39,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\db-viewer.ps1
   - 「実行した SQL」で、画面が組み立てた SQL を確認し、「SQL タブで編集する」で書き換えられます
 - **列の定義**:列名、型、NULL の可否、主キー、コメントを表示します
 - **SQL**:SQL を直接入力して実行できます(`Ctrl+Enter`)。結果はページ送りできます
+- **SQL の保存**:SQL タブの「保存」(`Ctrl+S`)で、入力中の SQL に名前を付けて保存します。上の一覧から選ぶと呼び出せます。同じ名前で保存すると、確認のうえ上書きします。「削除」で一覧から消せます。保存先は接続先と同じ設定ファイルで、次に起動したときも使えます
 - **CSV に保存**:表示中の条件と並び順のまま、最大10万件を CSV(BOM 付き UTF-8、Excel で開けます)に保存します
 
 BLOB などの画面に表示できない型は、`(BLOB 1024 バイト)` や `(XMLTYPE)` のように表示します。値が NULL のセルは、薄い文字で `NULL` と表示します。

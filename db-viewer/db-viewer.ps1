@@ -41,6 +41,7 @@ if (-not $configBase) { $configBase = Join-Path $HOME '.config' }
 $script:ConfigDir = Join-Path (Join-Path $configBase 'html_apps') 'db-viewer'
 $script:ConfigFile = Join-Path $script:ConfigDir 'settings.json'
 $script:Profiles = @()
+$script:Queries = @() # 保存した SQL(名前と本文)
 $script:Theme = ''
 
 function Read-Config {
@@ -52,6 +53,11 @@ function Read-Config {
       if ($p -and $p.name) { $list += [pscustomobject]@{ name = [string]$p.name; user = [string]$p.user; connect = [string]$p.connect } }
     }
     $script:Profiles = $list
+    $qs = @()
+    foreach ($q in $cfg.queries) {
+      if ($q -and $q.name -and $q.sql) { $qs += [pscustomobject]@{ name = [string]$q.name; sql = [string]$q.sql } }
+    }
+    $script:Queries = $qs
     if ($cfg.theme -eq 'dark' -or $cfg.theme -eq 'light') { $script:Theme = [string]$cfg.theme }
   } catch {
     Write-Warning "設定ファイルを読み込めませんでした: $($_.Exception.Message)"
@@ -60,7 +66,7 @@ function Read-Config {
 
 function Save-Config {
   if (-not (Test-Path -LiteralPath $script:ConfigDir)) { New-Item -ItemType Directory -Path $script:ConfigDir -Force | Out-Null }
-  $json = ConvertTo-Json -InputObject ([ordered]@{ theme = $script:Theme; profiles = @($script:Profiles) }) -Depth 4
+  $json = ConvertTo-Json -InputObject ([ordered]@{ theme = $script:Theme; profiles = @($script:Profiles); queries = @($script:Queries) }) -Depth 4
   [IO.File]::WriteAllText($script:ConfigFile, $json, (New-Object Text.UTF8Encoding $false))
 }
 
@@ -214,7 +220,7 @@ function Invoke-Api([string]$action, $req) {
     'state' {
       $connected = $null
       if ($script:Conn) { $connected = @{ user = $script:Conn.User; connect = $script:Conn.Connect; name = $script:Conn.Name; current = $script:Conn.Current } }
-      return @{ ok = $true; sqlplus = $script:SqlPlusPath; profiles = @($script:Profiles); theme = $script:Theme; connected = $connected; version = 1 }
+      return @{ ok = $true; sqlplus = $script:SqlPlusPath; profiles = @($script:Profiles); queries = @($script:Queries); theme = $script:Theme; connected = $connected; version = 1 }
     }
     'ping' { return @{ ok = $true } }
     'connect' {
@@ -260,6 +266,25 @@ function Invoke-Api([string]$action, $req) {
       $script:Profiles = @($script:Profiles | Where-Object { $_.name -ne $name })
       Save-Config
       return @{ ok = $true; profiles = @($script:Profiles) }
+    }
+    'saveQuery' {
+      $name = ([string]$req.name).Trim()
+      $sql = ([string]$req.sql).Trim()
+      if (-not $name -or $name.Length -gt 100) { throw '名前は 1〜100 文字で入力してください。' }
+      if (-not $sql) { throw '保存する SQL がありません。' }
+      if ($sql.Length -gt 200000) { throw 'SQL が長すぎます(20 万文字まで)。' }
+      $item = [pscustomobject]@{ name = $name; sql = $sql }
+      $at = -1
+      for ($i = 0; $i -lt $script:Queries.Count; $i++) { if ($script:Queries[$i].name -eq $name) { $at = $i } }
+      if ($at -ge 0) { $script:Queries[$at] = $item } else { $script:Queries = @($script:Queries) + $item } # 同じ名前なら上書きし、並びは変えない
+      Save-Config
+      return @{ ok = $true; queries = @($script:Queries) }
+    }
+    'deleteQuery' {
+      $name = [string]$req.name
+      $script:Queries = @($script:Queries | Where-Object { $_.name -ne $name })
+      Save-Config
+      return @{ ok = $true; queries = @($script:Queries) }
     }
     'settings' {
       if ($req.theme -eq 'dark' -or $req.theme -eq 'light') { $script:Theme = [string]$req.theme; Save-Config }
@@ -510,6 +535,9 @@ table.grid td.dim{color:var(--muted)}
 #sqlBox summary{cursor:pointer;color:var(--muted)}
 #sqlBox pre{margin:6px 0;max-height:160px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:12px/1.5 ui-monospace,Consolas,Menlo,monospace;white-space:pre-wrap}
 #sqlText{width:100%;height:100%;min-height:120px;padding:10px 12px;resize:none;font:13px/1.6 ui-monospace,Consolas,Menlo,monospace;border:0;border-radius:0;background:var(--bg)}
+.sql-tools{display:flex;align-items:center;gap:6px;padding:7px 12px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.sql-tools select{min-width:220px;max-width:420px}
+.modal input.txt{width:100%;height:34px;font-size:14px}
 .sql-top{height:32%;min-height:120px;display:flex;flex-direction:column;border-bottom:1px solid var(--line)}
 kbd{font:11px ui-monospace,Consolas,Menlo,monospace;background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px}
 /* 実行中・通知・モーダル */
@@ -599,6 +627,11 @@ kbd{font:11px ui-monospace,Consolas,Menlo,monospace;background:var(--panel2);bor
         <div class="grid-wrap" id="gridCols" hidden></div>
       </div>
       <div class="panel" id="p-sql" hidden>
+        <div class="sql-tools">
+          <select id="savedSql" class="sel" title="保存した SQL"></select>
+          <button id="saveSql" class="btn sm" title="入力中の SQL に名前を付けて保存します(Ctrl+S)">保存</button>
+          <button id="delSql" class="btn sm" title="選んでいる保存した SQL を削除します">削除</button>
+        </div>
         <div class="sql-top"><textarea id="sqlText" class="txt" spellcheck="false" placeholder="SELECT * FROM 表名 WHERE ...&#10;&#10;Ctrl+Enter で実行します。実行できるのは SELECT と WITH で始まる1文だけです。"></textarea></div>
         <div class="bar" id="sqlBar"></div>
         <div class="grid-wrap" id="gridSql"><div class="empty">SQL を入力して「実行」を押してください。</div></div>
@@ -1078,6 +1111,66 @@ $('#sqlText').addEventListener('keydown', (e) => {
   else if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); document.execCommand('insertText', false, '    '); }
 });
 
+/* ---------- SQL の保存 ---------- */
+/* 保存先は PowerShell 側の設定ファイル。ブラウザの保存領域は起動ごとに変わるので使わない */
+let queries = [];
+function fillQueries(selected) {
+  const sel = $('#savedSql');
+  sel.replaceChildren(new Option(queries.length ? '(保存した SQL を選ぶ)' : '(保存した SQL はありません)', ''));
+  for (const q of queries) sel.append(new Option(q.name, q.name));
+  sel.value = selected && queries.some((q) => q.name === selected) ? selected : '';
+  $('#delSql').disabled = !sel.value;
+}
+/** 名前を入れてもらう小さな画面。キャンセルなら null を返す */
+function askName(title, value) {
+  return new Promise((resolve) => {
+    const ov = el('div', 'overlay'), m = el('div', 'modal'), mb = el('div', 'mb'), mf = el('div', 'mf');
+    const input = el('input', 'txt'); input.value = value || ''; input.maxLength = 100; input.placeholder = '例: 月別の売上';
+    const no = el('button', 'btn', 'キャンセル'), yes = el('button', 'btn primary', '保存');
+    const done = (v) => { ov.remove(); resolve(v); };
+    no.onclick = () => done(null);
+    yes.onclick = () => { if (input.value.trim()) done(input.value.trim()); else input.focus(); };
+    input.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) yes.click(); };
+    ov.addEventListener('keydown', (e) => { if (e.key === 'Escape') done(null); });
+    ov.addEventListener('mousedown', (e) => { if (e.target === ov) done(null); });
+    mb.append(input); mf.append(no, yes); m.append(el('h2', '', title), mb, mf); ov.append(m);
+    document.body.append(ov); input.focus(); input.select();
+  });
+}
+async function saveSql() {
+  const sql = $('#sqlText').value.trim();
+  if (!sql) { toast('保存する SQL を入力してください', true); return; }
+  const current = $('#savedSql').value;
+  const name = await askName('SQL に名前を付けて保存', current);
+  if (!name) { $('#sqlText').focus(); return; }
+  if (name !== current && queries.some((q) => q.name === name) && !confirm(`「${name}」は既にあります。上書きしますか?`)) return;
+  try {
+    queries = (await api('saveQuery', { name, sql })).queries || [];
+    fillQueries(name);
+    toast(`「${name}」を保存しました`);
+  } catch (e) { toast(e.message, true); }
+  $('#sqlText').focus();
+}
+$('#saveSql').onclick = saveSql;
+$('#savedSql').onchange = () => {
+  const q = queries.find((x) => x.name === $('#savedSql').value);
+  $('#delSql').disabled = !q;
+  if (!q) return;
+  const text = $('#sqlText').value.trim();
+  // 入力中の SQL がどれにも保存されていなければ、置き換えてよいか確かめる
+  if (text && text !== q.sql && !queries.some((x) => x.sql === text) && !confirm('入力中の SQL を、保存した SQL で置き換えますか?')) { fillQueries(''); return; }
+  $('#sqlText').value = q.sql;
+  $('#sqlText').focus();
+};
+$('#delSql').onclick = async () => {
+  const name = $('#savedSql').value;
+  if (!name || !confirm(`保存した SQL「${name}」を削除しますか?`)) return;
+  try { queries = (await api('deleteQuery', { name })).queries || []; fillQueries(''); toast('削除しました'); } catch (e) { toast(e.message, true); }
+};
+$('#sqlText').addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyS') { e.preventDefault(); saveSql(); }
+});
+
 /* ---------- CSV に保存 ---------- */
 async function exportCsv(sql, base) {
   const MAX = 100000;
@@ -1128,6 +1221,8 @@ async function boot() {
     const st = await api('state');
     if (st.theme) setTheme(st.theme);
     profiles = st.profiles || [];
+    queries = st.queries || [];
+    fillQueries('');
     if (!st.sqlplus) { $('#sqlplusWarn').textContent = 'sqlplus.exe が見つかりません。Oracle Client がインストールされているか、PATH を確認してください。場所を指定するときは、-SqlPlus "C:\\oracle\\...\\sqlplus.exe" を付けて起動し直してください。'; $('#sqlplusWarn').hidden = false; }
     if (st.connected) { fillProfiles(st.connected.name); await enterApp({ user: st.connected.current || st.connected.user, connect: st.connected.connect }); }
     else { fillProfiles(profiles[0] ? profiles[0].name : ''); $('#profile').onchange(); showLogin(); }
