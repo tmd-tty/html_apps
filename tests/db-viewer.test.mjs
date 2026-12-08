@@ -59,6 +59,7 @@ ok('page has no external URLs', !/https?:\/\/(?!www\.w3\.org)/.test(page0.body.r
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
+await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: `http://127.0.0.1:${port}` });
 const page = await ctx.newPage();
 const reqs = [], errs = [];
 page.on('request', (r) => { if (!/^(data|blob):/.test(r.url())) reqs.push(r.url()); });
@@ -97,9 +98,22 @@ await page.fill('#tableFilter', '社員');
 ok('table filter by comment', (await page.$$('.trow')).length === 1);
 await page.fill('#tableFilter', '');
 
+// ---- テーブル名のコピー ----
+const clip = () => page.evaluate(() => navigator.clipboard.readText());
+ok('copy button hidden until hover', await page.$eval('.trow[data-name="DEPT"] .tcopy', (b) => getComputedStyle(b).opacity === '0'));
+await page.hover('.trow[data-name="DEPT"]');
+await page.click('.trow[data-name="DEPT"] .tcopy');
+ok('row button copies the table name', (await clip()) === 'DEPT' && (await page.textContent('#toast')).includes('DEPT をコピーしました'));
+ok('copying does not open the table', !(await page.$('.trow.sel')) && await page.$eval('#objCopy', (e) => e.hidden));
+
 // ---- テーブルを開く ----
 await page.click('.trow[data-name="EMP"]');
 await page.waitForSelector('#gridData table');
+ok('header copy buttons shown for the open table', await page.$eval('#objCopy', (e) => !e.hidden));
+await page.click('#copyName');
+ok('copy name from the header', (await clip()) === 'EMP');
+await page.click('#copyFull');
+ok('copy with schema from the header', (await clip()) === 'SCOTT.EMP');
 const head = await page.$$eval('#gridData thead th', (ths) => ths.map((t) => t.textContent));
 ok('data grid columns', head.join() === '#,EMPNO,ENAME,HIREDATE,SAL,NOTE,PHOTO', head.join());
 ok('100 rows on first page', (await page.$$('#gridData tbody tr')).length === 100);

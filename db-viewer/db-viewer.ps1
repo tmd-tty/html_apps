@@ -494,6 +494,12 @@ main{min-height:0;min-width:0;display:flex}
 .trow .tn{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .trow .tc{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
 .trow.sel .tc{color:inherit;opacity:.8}
+.tcopy{flex:none;width:24px;height:22px;padding:0;border:0;border-radius:4px;background:none;color:var(--muted);cursor:pointer;opacity:0;display:flex;align-items:center;justify-content:center}
+.tcopy svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.trow:hover .tcopy,.tcopy:focus-visible{opacity:1}
+.tcopy:hover{background:var(--panel2);color:var(--text)}
+@media (hover:none){.tcopy{opacity:1}}
+#objCopy{display:flex;gap:2px;flex:none;margin-left:auto}
 .badge{flex:none;font-size:10px;font-weight:700;padding:0 5px;border-radius:4px;border:1px solid currentColor;line-height:16px;color:var(--muted)}
 .badge.view{color:#7a5af5}
 .side-foot{padding:6px 12px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
@@ -604,6 +610,7 @@ kbd{font:11px ui-monospace,Consolas,Menlo,monospace;background:var(--panel2);bor
         <button class="tab" data-tab="cols">列の定義</button>
         <button class="tab" data-tab="sql">SQL</button>
         <span id="objTitle"></span>
+        <span id="objCopy" hidden><button class="btn sm ghost" id="copyName" title="テーブル名をコピーします">名前をコピー</button><button class="btn sm ghost" id="copyFull" title="スキーマ名.テーブル名 の形でコピーします">スキーマ付きでコピー</button></span>
       </div>
       <div class="panel" id="p-data">
         <div id="noTable" class="placeholder">左の一覧からテーブルを選んでください。</div>
@@ -926,6 +933,15 @@ function showLogin() {
   setTimeout(() => ($('#profile').value ? $('#cPass') : $('#cUser')).focus(), 0);
 }
 
+/* ---------- クリップボード ---------- */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); } catch { // 使えないときは選択してコピーする
+    const ta = el('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove();
+  }
+  toast(`${text} をコピーしました`);
+}
+const COPY_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>';
+
 /* ---------- テーブル一覧 ---------- */
 async function enterApp(c) {
   S.user = c.user;
@@ -953,18 +969,22 @@ function renderTables() {
   if (!list.length) box.append(el('div', 'side-empty', S.tables.length ? '該当するテーブルはありません。' : '参照できるテーブルがありません。'));
   for (const t of list.slice(0, 3000)) {
     const r = el('div', 'trow' + (S.table && S.table.name === t.name ? ' sel' : '')); r.dataset.name = t.name; r.title = t.comment ? `${t.name}\n${t.comment}` : t.name;
-    r.append(el('span', 'badge' + (t.type === 'VIEW' ? ' view' : ''), t.type === 'VIEW' ? 'VIEW' : 'TABLE'), el('span', 'tn', t.name), el('span', 'tc', t.comment));
+    const cp = el('button', 'tcopy'); cp.type = 'button'; cp.innerHTML = COPY_ICON; cp.title = `${t.name} をコピー`; cp.setAttribute('aria-label', `${t.name} をコピー`);
+    cp.onclick = (e) => { e.stopPropagation(); copyText(t.name); }; // 行のクリック(テーブルを開く)とは別にする
+    r.append(el('span', 'badge' + (t.type === 'VIEW' ? ' view' : ''), t.type === 'VIEW' ? 'VIEW' : 'TABLE'), el('span', 'tn', t.name), el('span', 'tc', t.comment), cp);
     r.onclick = () => selectTable(t).catch((e) => toast(e.message, true));
     box.append(r);
   }
   $('#tableCount').textContent = q ? `${list.length} / ${S.tables.length} 件` : `${S.tables.length} 件`;
 }
 $('#tableFilter').addEventListener('input', renderTables);
+$('#copyName').onclick = () => S.table && copyText(S.table.name);
+$('#copyFull').onclick = () => S.table && copyText(`${S.schema}.${S.table.name}`);
 
 /* ---------- テーブルを開く ---------- */
 function resetTable() {
   S.table = null; S.cols = []; S.pk = []; S.filters = []; S.applied = []; S.sort = null; S.offset = 0; S.count = null; S.result = null;
-  $('#noTable').hidden = false; $('#dataArea').hidden = true; $('#noTable2').hidden = false; $('#gridCols').hidden = true; $('#objTitle').textContent = '';
+  $('#noTable').hidden = false; $('#dataArea').hidden = true; $('#noTable2').hidden = false; $('#gridCols').hidden = true; $('#objTitle').textContent = ''; $('#objCopy').hidden = true;
 }
 function typeText(c) {
   const t = c.DATA_TYPE;
@@ -988,6 +1008,7 @@ ORDER BY c.column_id`, 0, 100000);
   S.pk = S.cols.filter((c) => c.pk).sort((a, b) => a.pk - b.pk).map((c) => c.name);
   $$('.trow').forEach((r) => r.classList.toggle('sel', r.dataset.name === t.name));
   $('#objTitle').innerHTML = `<b>${esc(S.schema)}.${esc(t.name)}</b>${t.comment ? ' — ' + esc(t.comment) : ''}`;
+  $('#objCopy').hidden = false;
   $('#noTable').hidden = true; $('#dataArea').hidden = false; $('#noTable2').hidden = true; $('#gridCols').hidden = false;
   renderCols(); renderFilters();
   await loadData();
