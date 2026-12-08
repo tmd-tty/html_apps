@@ -515,8 +515,9 @@ main{min-height:0;min-width:0;display:flex}
 .filters{padding:10px 12px 8px;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
 .frow{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .frow select.col{width:220px}
-.frow select.op{width:150px}
-.frow input.val{flex:1;min-width:160px}
+.frow select.op{width:190px}
+.frow input.val{flex:1;min-width:140px}
+.frow .tilde{color:var(--muted)}
 .frow .x{width:30px;height:30px;padding:0;justify-content:center}
 .frow .x:hover{color:var(--danger);border-color:var(--danger)}
 .fbar{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
@@ -760,13 +761,15 @@ const sortable = (c) => c && ['num', 'date', 'ts', 'text'].includes(kindOf(c.typ
 const OPS = {
   eq: '= 等しい', ne: '≠ 等しくない', gt: '> より大きい', ge: '≥ 以上', lt: '< より小さい', le: '≤ 以下',
   contains: '含む', notcontains: '含まない', starts: 'で始まる', ends: 'で終わる', null: '空(NULL)', notnull: '空でない',
+  between: '範囲(以上〜以下)', ymd: '日付の範囲(yyyymmdd)',
 };
+const isRange = (op) => op === 'between' || op === 'ymd';
 function opsFor(t) {
   const k = kindOf(t);
-  if (k === 'text') return ['contains', 'eq', 'ne', 'starts', 'ends', 'notcontains', 'null', 'notnull'];
+  if (k === 'text') return ['contains', 'eq', 'ne', 'starts', 'ends', 'notcontains', 'between', 'ymd', 'null', 'notnull'];
   if (k === 'lob') return ['contains', 'starts', 'ends', 'notcontains', 'null', 'notnull'];
-  if (k === 'num') return ['eq', 'ne', 'gt', 'ge', 'lt', 'le', 'null', 'notnull'];
-  if (k === 'date' || k === 'ts') return ['eq', 'ge', 'le', 'gt', 'lt', 'ne', 'null', 'notnull'];
+  if (k === 'num') return ['eq', 'ne', 'gt', 'ge', 'lt', 'le', 'between', 'ymd', 'null', 'notnull'];
+  if (k === 'date' || k === 'ts') return ['eq', 'ge', 'le', 'gt', 'lt', 'ne', 'between', 'null', 'notnull'];
   return ['null', 'notnull'];
 }
 /** 表示できない型は、型名を示す文字に置き換えて取り出す */
@@ -777,10 +780,47 @@ function selectItem(c) {
   if (c.type === 'LONG RAW') return `'(LONG RAW)' AS ${n}`;
   return `CASE WHEN ${n} IS NULL THEN NULL ELSE ${ql('(' + c.type + ')')} END AS ${n}`;
 }
+/** 入力した値を、列の型に合った SQL の値にする。日付だけの入力なら dateOnly が真 */
+function literalFor(v, col, k) {
+  if (v.length > 1000) throw new Error(`「${col.name}」の条件の値が長すぎます。`);
+  if (k === 'num') {
+    if (!/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(v)) throw new Error(`「${col.name}」には数値を入力してください。`);
+    return { sql: v };
+  }
+  if (k === 'date' || k === 'ts') {
+    const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(v);
+    if (!m) throw new Error(`「${col.name}」には日付を「2026-04-01」か「2026-04-01 09:30:00」の形で入力してください。`);
+    const p2 = (x) => String(x || 0).padStart(2, '0');
+    const s = `${m[1]}-${p2(m[2])}-${p2(m[3])} ${p2(m[4])}:${p2(m[5])}:${p2(m[6])}`;
+    return { sql: `${k === 'ts' ? 'TO_TIMESTAMP' : 'TO_DATE'}('${s}', 'YYYY-MM-DD HH24:MI:SS')`, dateOnly: !m[4] };
+  }
+  return { sql: ql(v) };
+}
+/** yyyymmdd の形にそろえる。20260401、2026/4/1、2026-04-01 を受け付け、日付として正しいか確かめる */
+function toYmd(v, name) {
+  const t = v.trim(), m = /^(\d{4})[-/.]?(\d{1,2})[-/.]?(\d{1,2})$/.exec(t);
+  const bad = () => new Error(`「${name}」の日付は「20260401」か「2026/4/1」の形で入力してください。`);
+  if (!m || (/^\d+$/.test(t) && t.length !== 8)) throw bad();
+  const y = +m[1], mo = +m[2], d = +m[3], dt = new Date(y, mo - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) throw bad();
+  return `${m[1]}${String(mo).padStart(2, '0')}${String(d).padStart(2, '0')}`;
+}
 function condSql(f, col) {
   const c = qi(col.name), k = kindOf(col.type);
   if (f.op === 'null') return `${c} IS NULL`;
   if (f.op === 'notnull') return `${c} IS NOT NULL`;
+  if (isRange(f.op)) { // 範囲。片方だけなら「以上」か「以下」になる
+    const from = (f.value || '').trim(), to = (f.value2 || '').trim();
+    if (!from && !to) throw new Error(`「${col.name}」の範囲を入力してください。`);
+    const side = (v, upper) => {
+      // yyyymmdd は文字(または数値)のまま比べる。TO_DATE を使わないので、日付でない値が混ざっていてもエラーにならない
+      if (f.op === 'ymd') { const y = toYmd(v, col.name); return `${c} ${upper ? '<=' : '>='} ${k === 'num' ? y : ql(y)}`; }
+      const lit = literalFor(v, col, k);
+      if (upper && lit.dateOnly) return `${c} < ${lit.sql} + 1`; // 日付だけなら、その日の終わりまで含める
+      return `${c} ${upper ? '<=' : '>='} ${lit.sql}`;
+    };
+    return [from && side(from, false), to && side(to, true)].filter(Boolean).join(' AND ');
+  }
   const v = f.value.trim();
   if (v === '') throw new Error(`「${col.name}」の条件の値を入力してください。`);
   if (v.length > 1000) throw new Error(`「${col.name}」の条件の値が長すぎます。`);
@@ -790,21 +830,11 @@ function condSql(f, col) {
   if (f.op === 'notcontains') return like(`%${e}%`, true);
   if (f.op === 'starts') return like(`${e}%`);
   if (f.op === 'ends') return like(`%${e}`);
-  let val;
-  if (k === 'num') {
-    if (!/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(v)) throw new Error(`「${col.name}」には数値を入力してください。`);
-    val = v;
-  } else if (k === 'date' || k === 'ts') {
-    const m = /^(\d{4})[-/](\d{1,2})[-/](\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?$/.exec(v);
-    if (!m) throw new Error(`「${col.name}」には日付を「2026-04-01」か「2026-04-01 09:30:00」の形で入力してください。`);
-    const p2 = (x) => String(x || 0).padStart(2, '0');
-    const s = `${m[1]}-${p2(m[2])}-${p2(m[3])} ${p2(m[4])}:${p2(m[5])}:${p2(m[6])}`;
-    val = `${k === 'ts' ? 'TO_TIMESTAMP' : 'TO_DATE'}('${s}', 'YYYY-MM-DD HH24:MI:SS')`;
-    if (!m[4] && (f.op === 'eq' || f.op === 'ne')) { // 日付だけなら、その日の 0 時から 24 時までを指す
-      const day = `${c} >= ${val} AND ${c} < ${val} + 1`;
-      return f.op === 'eq' ? `(${day})` : `(NOT (${day}) OR ${c} IS NULL)`;
-    }
-  } else val = ql(v);
+  const lit = literalFor(v, col, k), val = lit.sql;
+  if (lit.dateOnly && (f.op === 'eq' || f.op === 'ne')) { // 日付だけなら、その日の 0 時から 24 時までを指す
+    const day = `${c} >= ${val} AND ${c} < ${val} + 1`;
+    return f.op === 'eq' ? `(${day})` : `(NOT (${day}) OR ${c} IS NULL)`;
+  }
   const sym = { eq: '=', gt: '>', ge: '>=', lt: '<', le: '<=' }[f.op];
   if (f.op === 'ne') return `(${c} <> ${val} OR ${c} IS NULL)`;
   if (sym) return `${c} ${sym} ${val}`;
@@ -1031,17 +1061,23 @@ function renderFilters() {
     for (const o of ops) op.append(new Option(OPS[o], o));
     if (!ops.includes(f.op)) f.op = ops[0];
     op.value = f.op;
-    const val = el('input', 'txt val'); val.value = f.value; val.spellcheck = false;
-    const k = kindOf((S.cols.find((c) => c.name === f.col) || {}).type);
-    val.placeholder = k === 'num' ? '数値' : k === 'date' || k === 'ts' ? '例: 2026-04-01' : '値';
+    const k = kindOf((S.cols.find((c) => c.name === f.col) || {}).type), range = isRange(f.op);
+    const input = (key, ph) => {
+      const v = el('input', 'txt val'); v.value = f[key] || ''; v.spellcheck = false; v.placeholder = ph;
+      v.oninput = () => { f[key] = v.value.replace(/[\r\n]+/g, ' '); };
+      v.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) applyFilters(); };
+      return v;
+    };
+    const ph = f.op === 'ymd' ? '20260401' : k === 'num' ? '数値' : k === 'date' || k === 'ts' ? '例: 2026-04-01' : '値';
+    const val = input('value', range ? `${ph}(から)` : ph);
     val.hidden = f.op === 'null' || f.op === 'notnull';
     const x = el('button', 'btn x', '×'); x.title = 'この条件を削除';
     col.onchange = () => { f.col = col.value; f.op = ''; renderFilters(); };
-    op.onchange = () => { f.op = op.value; val.hidden = f.op === 'null' || f.op === 'notnull'; };
-    val.oninput = () => { f.value = val.value.replace(/[\r\n]+/g, ' '); };
-    val.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) applyFilters(); };
+    op.onchange = () => { f.op = op.value; renderFilters(); };
     x.onclick = () => { S.filters.splice(i, 1); renderFilters(); };
-    row.append(col, op, val, x); box.append(row);
+    row.append(col, op, val);
+    if (range) row.append(el('span', 'tilde', '〜'), input('value2', `${ph}(まで)`)); // 片方だけでも絞り込める
+    row.append(x); box.append(row);
   });
   $('#match').value = S.match;
   $('#match').hidden = S.filters.length < 2;

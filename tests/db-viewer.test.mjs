@@ -182,6 +182,48 @@ await page.click('#clearFilter');
 await page.waitForFunction(() => !document.querySelector('#genSql').textContent.includes('WHERE'));
 ok('clear filters', (await page.$$('#filterRows .frow')).length === 0);
 
+// ---- 範囲での絞り込み(yyyymmdd の日付を含む) ----
+const f1 = '#filterRows .frow:nth-child(1)';
+await page.click('#addFilter');
+await page.selectOption(`${f1} select.col`, 'ENAME');
+await page.selectOption(`${f1} select.op`, 'ymd');
+ok('range shows two inputs with yyyymmdd placeholders', (await page.$$(`${f1} input.val`)).length === 2 && (await page.getAttribute(`${f1} input.val >> nth=0`, 'placeholder')).startsWith('20260401'));
+await page.fill(`${f1} input.val >> nth=0`, '2026/4/1');
+await page.fill(`${f1} input.val >> nth=1`, '20260430');
+await page.click('#applyFilter');
+await page.waitForFunction(() => document.querySelector('#genSql').textContent.includes('WHERE'));
+ok('yyyymmdd range on a text column compares as text, input normalized', (await page.textContent('#genSql')).includes(`WHERE ("ENAME" >= '20260401' AND "ENAME" <= '20260430')`), await page.textContent('#genSql'));
+await page.fill(`${f1} input.val >> nth=0`, '2026/13/01');
+await page.click('#applyFilter');
+await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('20260401'));
+ok('invalid date rejected before running', (await page.textContent('#toast')).includes('「ENAME」の日付'));
+await page.selectOption(`${f1} select.col`, 'SAL');
+await page.selectOption(`${f1} select.op`, 'ymd');
+await page.fill(`${f1} input.val >> nth=0`, '20260401');
+await page.fill(`${f1} input.val >> nth=1`, '');
+await page.click('#applyFilter');
+await page.waitForFunction(() => document.querySelector('#genSql').textContent.includes('"SAL" >='));
+ok('yyyymmdd range on a number column, one side only means "from"', (await page.textContent('#genSql')).includes('WHERE ("SAL" >= 20260401)'), await page.textContent('#genSql'));
+await page.selectOption(`${f1} select.col`, 'HIREDATE');
+await page.selectOption(`${f1} select.op`, 'between');
+ok('date columns offer the plain range, not yyyymmdd', !(await page.$$eval(`${f1} select.op option`, (o) => o.map((x) => x.value))).includes('ymd'));
+await page.fill(`${f1} input.val >> nth=0`, '2026-04-01');
+await page.fill(`${f1} input.val >> nth=1`, '2026-04-30');
+await page.click('#applyFilter');
+await page.waitForFunction(() => document.querySelector('#genSql').textContent.includes('"HIREDATE" <'));
+ok('date range includes the whole last day', (await page.textContent('#genSql')).includes(`WHERE ("HIREDATE" >= TO_DATE('2026-04-01 00:00:00', 'YYYY-MM-DD HH24:MI:SS') AND "HIREDATE" < TO_DATE('2026-04-30 00:00:00', 'YYYY-MM-DD HH24:MI:SS') + 1)`), await page.textContent('#genSql'));
+await page.selectOption(`${f1} select.col`, 'ENAME');
+await page.selectOption(`${f1} select.op`, 'between');
+await page.fill(`${f1} input.val >> nth=0`, '');
+await page.fill(`${f1} input.val >> nth=1`, "O'K");
+await page.click('#applyFilter');
+await page.waitForFunction(() => document.querySelector('#genSql').textContent.includes('"ENAME" <='));
+ok('plain range on text, "to" only, quotes escaped', (await page.textContent('#genSql')).includes(`WHERE ("ENAME" <= 'O''K')`), await page.textContent('#genSql'));
+await page.selectOption(`${f1} select.op`, 'contains');
+ok('non-range operators show one input', (await page.$$(`${f1} input.val`)).length === 1);
+await page.click('#clearFilter');
+await page.waitForFunction(() => !document.querySelector('#genSql').textContent.includes('WHERE'));
+
 // ---- セルの全体表示 ----
 await page.dblclick('#gridData tbody tr:nth-child(1) td:nth-child(3)');
 await page.waitForSelector('.modal textarea');
