@@ -1,4 +1,4 @@
-// 5つのアプリを、実際の使い方と同じ file:// で開いたときに起動できること。あわせて CSP の存在と、起動時の通信を確かめる
+// 各アプリを、実際の使い方と同じ file:// で開いたときに起動できること。あわせて CSP の存在と、起動時の通信を確かめる
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import { appPath } from './helpers.mjs';
@@ -14,6 +14,7 @@ const apps = [
   { app: 'macro-schedule-editor', ready: 'table thead', boot: [] },
   { app: 'org-chart-editor', ready: '.empty', boot: [] },
   { app: 'diagram-studio', ready: '#empty h1', boot: [] },
+  { app: 'csv-editor', ready: '#empty h1', boot: [] },
 ];
 for (const { app, ready, boot } of apps) {
   const html = fs.readFileSync(appPath(app), 'utf8');

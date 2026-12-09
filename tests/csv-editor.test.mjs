@@ -1,0 +1,224 @@
+// CSV Editor: 値の中の改行や "" を含む CSV の読み書き、文字コード、列の並べ替え、編集、元に戻す、検索、大きなファイル
+import { chromium } from 'playwright-core';
+import http from 'node:http';
+import { appHtml, outDir, MOD } from './helpers.mjs';
+
+setTimeout(() => { console.log('WATCHDOG'); process.exit(3); }, 180000);
+process.on('unhandledRejection', (e) => { console.log('REJECT', String(e).slice(0, 500)); process.exit(2); });
+const OUT = outDir('csv-editor');
+const HOOK = 'window.__c = { S, csvReader, csvLine, encodeText, unmappable, moveColumn, vMetrics };';
+const html = appHtml('csv-editor', HOOK);
+const hits = [];
+const srv = http.createServer((q, r) => { if (q.url !== '/') hits.push(q.url); r.setHeader('content-type', 'text/html'); r.end(html); }).listen(0, '127.0.0.1');
+await new Promise((r) => srv.once('listening', r));
+const O = `http://127.0.0.1:${srv.address().port}`;
+const b = await chromium.launch({ channel: 'chrome', headless: true });
+const page = await (await b.newContext({ viewport: { width: 1200, height: 760 } })).newPage();
+const errs = [];
+page.on('pageerror', (e) => errs.push(e.message));
+// ファイルの選択ダイアログは自動操作できないので、ブラウザ内のファイルシステム(OPFS)のファイルを返す
+await page.addInitScript(() => {
+  window.__pick = 'in.csv'; window.__savePick = 'out.csv';
+  window.showOpenFilePicker = async () => [await (await navigator.storage.getDirectory()).getFileHandle(window.__pick)];
+  window.showSaveFilePicker = async () => (await navigator.storage.getDirectory()).getFileHandle(window.__savePick, { create: true });
+});
+let pass = 0, fail = 0;
+const ok = (n, c, x = '') => { if (c) { pass++; console.log('ok  ', n); } else { fail++; console.log('FAIL', n, x); } };
+const T = (f, a) => page.evaluate(f, a);
+const writeFile = (name, data) => T(async ([n, d]) => { const r = await navigator.storage.getDirectory(); const h = await r.getFileHandle(n, { create: true }); const w = await h.createWritable(); await w.write(typeof d === 'string' ? d : new Uint8Array(d)); await w.close(); }, [name, data]);
+const readFile = (name) => T(async (n) => Array.from(new Uint8Array(await (await (await (await navigator.storage.getDirectory()).getFileHandle(n)).getFile()).arrayBuffer())), name);
+const readText = async (name) => Buffer.from(await readFile(name)).toString('utf8');
+const open = async (name) => { await T((n) => { window.__pick = n; }, name); await page.click('#openBtn'); await page.waitForFunction((n) => __c.S.name === n && document.querySelector('#progress').hidden, name); };
+const rowsOf = () => T(() => __c.S.rows.map((_, r) => __c.S.order.map((p) => __c.S.rows[r][p] ?? '')));
+const names = () => T(() => __c.S.order.map((p) => __c.S.cols[p].name));
+const cell = (r, c) => `.c[data-r="${r}"][data-c="${c}"]`;
+const key = (k) => page.keyboard.press(k.replace('Mod', MOD));
+/** 保存して、保存しましたの通知を待つ */
+const saveBy = async (fn) => { await T(() => document.querySelector('#toast').replaceChildren()); await fn(); await page.waitForFunction(() => document.querySelector('#toast').textContent.includes('保存しました'), null, { timeout: 60000 }); };
+
+await page.goto(O);
+await page.waitForSelector('#empty h1');
+
+// ---- 読み取り(関数): 塊の境目がどこでも同じ結果になる ----
+const TRICKY = 'id,name,memo\r\n1,"Smith, John","line1\r\nline2"\r\n2,"say ""hi""",plain\r\n3,,"a\nb\rc"\r\n4,"",x\r\n';
+const split = await T((s) => {
+  const whole = []; let rd = __c.csvReader(',', (r) => whole.push(r)); rd.push(s); const info = rd.end();
+  const bad = [];
+  const run = (parts) => { const out = []; const x = __c.csvReader(',', (r) => out.push(r)); parts.forEach((p) => x.push(p)); x.end(); return JSON.stringify(out); };
+  for (let k = 1; k < s.length; k++) if (run([s.slice(0, k), s.slice(k)]) !== JSON.stringify(whole)) bad.push(k);
+  if (run([...s]) !== JSON.stringify(whole)) bad.push('1 char each');
+  return { whole, info, bad };
+}, TRICKY);
+ok('quoted comma, quotes and newlines are parsed', JSON.stringify(split.whole) === JSON.stringify([['id', 'name', 'memo'], ['1', 'Smith, John', 'line1\r\nline2'], ['2', 'say "hi"', 'plain'], ['3', '', 'a\nb\rc'], ['4', '', 'x']]), JSON.stringify(split.whole));
+ok('CRLF line ending detected', split.info.eol === '\r\n');
+ok('same result wherever the chunks are split', split.bad.length === 0, split.bad.slice(0, 5).join(' '));
+const misc = await T(() => {
+  const p = (s, d = ',') => { const o = []; const r = __c.csvReader(d, (x) => o.push(x)); r.push(s); return [o, r.end()]; };
+  return { lf: p('a,b\nc,d')[1].eol, cr: p('a,b\rc,d')[0], noEnd: p('a,"b')[1].unclosed, tab: p('a\t"x\ty"\n', '\t')[0], empty: p('')[0], trailing: p('a,\n')[0] };
+});
+ok('LF files, lone CR, tabs, unclosed quote, empty and trailing empty field', misc.lf === '\n' && JSON.stringify(misc.cr) === '[["a","b"],["c","d"]]' && misc.noEnd && JSON.stringify(misc.tab) === '[["a","x\\ty"]]' && misc.empty.length === 0 && JSON.stringify(misc.trailing) === '[["a",""]]', JSON.stringify(misc));
+ok('csvLine quotes only when needed', await T(() => __c.csvLine(['a', 'b,c', 'say "x"', 'l1\nl2', 'r\r', ''], ',') === 'a,"b,c","say ""x""","l1\nl2","r\r",'));
+
+// ---- 開く ----
+await writeFile('in.csv', TRICKY);
+await open('in.csv');
+ok('opens and shows header names', JSON.stringify(await names()) === '["id","name","memo"]');
+ok('data rows exclude the header', (await rowsOf()).length === 4 && (await T(() => __c.S.eol)) === '\r\n' && (await T(() => __c.S.enc)) === 'utf-8');
+ok('newline in a cell shown as ↵', (await page.textContent(cell(0, 2))) === 'line1↵line2');
+ok('status shows size', (await page.textContent('#dims')).includes('4 行 × 3 列'));
+await page.screenshot({ path: `${OUT}/open.png` });
+
+// ---- 列の並べ替え ----
+const hBox = async (c) => (await page.$(`.h[data-h="${c}"]`)).boundingBox();
+let a = await hBox(0), z = await hBox(2);
+await page.mouse.move(a.x + 20, a.y + 10); await page.mouse.down();
+await page.mouse.move(a.x + 60, a.y + 10, { steps: 3 });
+await page.mouse.move(z.x + z.width - 5, z.y + 10, { steps: 5 });
+ok('drop marker while dragging', !!(await page.$('.drop-mark')));
+await page.mouse.up();
+ok('drag header to the end', JSON.stringify(await names()) === '["name","memo","id"]', JSON.stringify(await names()));
+ok('data follows the columns', JSON.stringify((await rowsOf())[0]) === '["Smith, John","line1\\r\\nline2","1"]');
+await page.click(`.h[data-h="2"]`, { button: 'right' });
+await page.click('#ctx button:has-text("先頭へ移動")');
+ok('context menu: move to first', JSON.stringify(await names()) === '["id","name","memo"]');
+await page.click(`.h[data-h="1"]`);
+await key('Mod+Shift+ArrowRight');
+ok('keyboard: move column right', JSON.stringify(await names()) === '["id","memo","name"]');
+await key('Mod+z');
+ok('undo column move', JSON.stringify(await names()) === '["id","name","memo"]');
+await key('Mod+Shift+z');
+ok('redo column move', JSON.stringify(await names()) === '["id","memo","name"]');
+
+// ---- 編集 ----
+await page.dblclick(cell(1, 2));
+await page.waitForSelector('#editor:not([hidden])');
+await key('Mod+a');
+await page.keyboard.type('first');
+await page.keyboard.press('Alt+Enter');
+await page.keyboard.type('second "q"');
+await page.keyboard.press('Enter');
+ok('edit with a newline (Alt+Enter)', (await rowsOf())[1][2] === 'first\nsecond "q"', JSON.stringify((await rowsOf())[1]));
+ok('Enter moves down', JSON.stringify(await T(() => __c.S.sel)) === '{"r":2,"c":2}');
+await page.keyboard.type('typed');
+await page.keyboard.press('Tab');
+ok('typing replaces the cell, Tab moves right', (await rowsOf())[2][2] === 'typed');
+await page.click(cell(3, 0));
+await page.keyboard.press('Escape');
+await page.keyboard.press('Delete');
+ok('Delete clears', (await rowsOf())[3][0] === '');
+await page.keyboard.press('Enter'); await page.keyboard.type('zzz'); await page.keyboard.press('Escape');
+ok('Esc cancels', (await rowsOf())[3][0] === '');
+await key('Mod+z');
+ok('undo edit', (await rowsOf())[3][0] === '4');
+ok('dirty marker', !(await page.$eval('#dirty', (e) => e.hidden)) && (await page.title()).startsWith('●'));
+await page.evaluate(() => { const e = new ClipboardEvent('paste', { clipboardData: new DataTransfer(), bubbles: true }); e.clipboardData.setData('text/plain', 'pasted\r\n'); document.querySelector('#grid').dispatchEvent(e); });
+ok('paste into a cell', (await rowsOf())[3][0] === 'pasted');
+
+// ---- 行と列 ----
+await page.click('.rn[data-rn="0"]', { button: 'right' });
+await page.click('#ctx button:has-text("下に行を挿入")');
+ok('insert row below', (await rowsOf()).length === 5 && (await rowsOf())[1].every((v) => v === ''));
+await page.click('.rn[data-rn="1"]', { button: 'right' });
+await page.click('#ctx button:has-text("行を削除")');
+ok('delete row', (await rowsOf()).length === 4 && (await rowsOf())[1][0] === '2');
+await page.click(`.h[data-h="0"]`, { button: 'right' });
+await page.click('#ctx button:has-text("右に列を挿入")');
+ok('insert column', JSON.stringify(await names()) === '["id","列4","memo","name"]');
+await page.dblclick(`.h[data-h="1"]`);
+await page.waitForSelector('#dlg[open] input');
+await page.fill('#dlg input', 'note'); await page.keyboard.press('Enter');
+ok('rename column by double-click', JSON.stringify(await names()) === '["id","note","memo","name"]');
+await page.click(`.h[data-h="1"]`, { button: 'right' });
+await page.click('#ctx button:has-text("列を削除")');
+ok('delete column', JSON.stringify(await names()) === '["id","memo","name"]');
+await key('Mod+z');
+ok('undo delete column', JSON.stringify(await names()) === '["id","note","memo","name"]');
+await key('Mod+z'); await key('Mod+z');
+ok('undo rename and insert', JSON.stringify(await names()) === '["id","memo","name"]');
+
+// ---- 見出しの切り替え ----
+await page.click('#headerChk');
+ok('header off: names become a row', JSON.stringify((await rowsOf())[0]) === '["id","memo","name"]' && (await rowsOf()).length === 5);
+await key('Mod+z');
+ok('undo header toggle', (await rowsOf()).length === 4 && (await page.isChecked('#headerChk')));
+
+// ---- 検索 ----
+await key('Mod+f');
+await page.keyboard.type('smith');
+await page.keyboard.press('Enter');
+ok('find (case-insensitive)', JSON.stringify(await T(() => __c.S.sel)) === '{"r":0,"c":2}' && !!(await page.$('.c.sel')));
+await page.keyboard.type('zzzz'); await page.keyboard.press('Enter');
+ok('not found message', (await page.textContent('#toast')).includes('見つかりません'));
+await page.keyboard.press('Escape');
+
+// ---- 保存 ----
+await saveBy(() => key('Mod+s'));
+const saved = await readText('in.csv');
+const expect = 'id,memo,name\r\n1,"line1\r\nline2","Smith, John"\r\n2,plain,"first\nsecond ""q"""\r\n3,"a\nb\rc",typed\r\npasted,x,\r\n';
+ok('overwrite save: columns in new order, quoted, CRLF', saved === expect, JSON.stringify(saved));
+ok('saved file reads back the same', await T((s) => { const o = []; const r = __c.csvReader(',', (x) => o.push(x)); r.push(s); r.end(); return o.length === 5 && o[2][2] === 'first\nsecond "q"' && o[3][1] === 'a\nb\rc'; }, saved));
+await page.selectOption('#eolSel', '\n');
+await saveBy(() => page.click('#saveAsBtn'));
+ok('save as with LF (newlines inside values kept)', (await readText('out.csv')) === 'id,memo,name\n1,"line1\r\nline2","Smith, John"\n2,plain,"first\nsecond ""q"""\n3,"a\nb\rc",typed\npasted,x,\n', JSON.stringify(await readText('out.csv')));
+
+// ---- 文字コード ----
+const SJ = 'コード,名前\r\n1,"日本語①\r\n半角ｶﾅ"\r\n2,髙橋\r\n';
+const sjBytes = await T((s) => Array.from(__c.encodeText(s, 'shift_jis')), SJ);
+ok('Shift_JIS encoder: known bytes', sjBytes.slice(0, 2).join() === [0x83, 0x52].join() && sjBytes.includes(0xB6));
+await writeFile('sj.csv', sjBytes);
+await open('sj.csv');
+ok('Shift_JIS detected and decoded', (await T(() => __c.S.enc)) === 'shift_jis' && JSON.stringify(await names()) === '["コード","名前"]' && (await rowsOf())[0][1] === '日本語①\r\n半角ｶﾅ' && (await rowsOf())[1][1] === '髙橋', JSON.stringify(await rowsOf()));
+await page.dblclick(cell(1, 0)); await key('Mod+a'); await page.keyboard.type('2'); await page.keyboard.press('Enter'); // 変えない編集
+await saveBy(() => key('Mod+s'));
+const rt = await readFile('sj.csv');
+ok('Shift_JIS round trip keeps bytes', rt.join() === sjBytes.join(), `${rt.length}/${sjBytes.length} ${rt.findIndex((x, i) => x !== sjBytes[i])} ${rt.slice(0, 40)} | ${sjBytes.slice(0, 40)}`);
+await page.dblclick(cell(1, 1)); await page.keyboard.type('🍣'); await page.keyboard.press('Enter');
+await key('Mod+s');
+await page.waitForSelector('#dlg[open]');
+ok('warns about characters Shift_JIS cannot hold', (await page.textContent('#dlg')).includes('🍣'));
+await saveBy(() => page.click('#dlg button:has-text("UTF-8 で保存")'));
+const u8 = await readFile('sj.csv');
+ok('saved as UTF-8 with BOM instead', u8.slice(0, 3).join() === '239,187,191' && Buffer.from(u8.slice(3)).toString('utf8').includes('髙橋🍣'));
+await writeFile('bom.csv', [0xEF, 0xBB, 0xBF, ...Buffer.from('a;b\nあ;"x;y"\n')]);
+await open('bom.csv');
+ok('BOM UTF-8, semicolon and LF detected', (await T(() => [__c.S.enc, __c.S.delim, __c.S.eol].join('|'))) === 'utf-8-bom|;|\n' && (await rowsOf())[0][1] === 'x;y');
+ok('format selects follow the file', (await page.$eval('#delimSel', (e) => e.value)) === ';' && (await page.$eval('#encSel', (e) => e.value)) === 'utf-8-bom');
+
+// ---- 大きなファイル ----
+const N = 400000; // 高さがブラウザの上限を超え、スクロールを縮めて使う大きさ
+await T(async (n) => {
+  const parts = ['no,name,memo,amount,date\r\n'];
+  for (let i = 1; i <= n; i++) parts.push(`${i},名前${i},${i % 1000 === 0 ? `"multi\r\nline ${i}"` : `メモ ${i}`},${i * 3},2026${String(i % 12 + 1).padStart(2, '0')}01\r\n`);
+  const r = await navigator.storage.getDirectory(); const h = await r.getFileHandle('big.csv', { create: true }); const w = await h.createWritable(); await w.write(new Blob(parts)); await w.close();
+}, N);
+const t0 = Date.now();
+await open('big.csv');
+const secs = (Date.now() - t0) / 1000;
+ok(`large file loads (${N} rows, ${secs.toFixed(1)}s)`, (await rowsOf().then((r) => r.length)) === N && secs < 30);
+ok('only visible rows are in the DOM', (await page.$$('.r')).length < 60);
+ok('quoted newline in a large file', (await T(() => __c.S.rows[999][2])) === 'multi\r\nline 1000');
+await page.click(cell(0, 0));
+await key('Mod+ArrowDown');
+await page.waitForTimeout(100);
+ok('jump to the last row', (await page.textContent(`.rn[data-rn="${N - 1}"]`)) === String(N) && !!(await page.$(`${cell(N - 1, 0)}.sel`)));
+const m = await T(() => __c.vMetrics());
+ok('scroll height stays within browser limits', m.sizerH <= 8000000 && m.maxVirtual > m.maxScroll);
+await page.click(`.h[data-h="4"]`, { button: 'right' });
+await page.click('#ctx button:has-text("先頭へ移動")');
+ok('moving a column of a large file is instant', JSON.stringify((await names()).slice(0, 2)) === '["date","no"]');
+await page.screenshot({ path: `${OUT}/big.png` });
+await T(() => { window.__savePick = 'big-out.csv'; });
+await saveBy(() => page.click('#saveAsBtn'));
+const head = await T(async () => { const f = await (await (await navigator.storage.getDirectory()).getFileHandle('big-out.csv')).getFile(); return [f.size, await f.slice(0, 120).text(), await f.slice(f.size - 60).text()]; });
+ok('large file saved in the new column order', head[1].startsWith('date,no,name,memo,amount\r\n20260201,1,名前1,メモ 1,3\r\n') && head[2].endsWith(`,${N},名前${N},"multi\r\nline ${N}",${N * 3}\r\n`), JSON.stringify(head));
+
+// ---- 空のファイル ----
+await writeFile('empty.csv', '');
+await open('empty.csv');
+ok('empty file opens', (await page.textContent('#dims')).includes('0 行'));
+
+ok('no network', hits.length === 0, hits.join());
+ok('no page errors', errs.length === 0, errs.join(' / '));
+console.log(`\n${pass} passed, ${fail} failed`);
+await b.close().catch(() => {});
+process.exit(fail ? 1 : 0);

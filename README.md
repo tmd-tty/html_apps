@@ -13,6 +13,7 @@ HTMLファイルを保存するだけで使えるブラウザアプリの置き�
 - [Macro Schedule Editor](macro-schedule-editor/README.md): プロジェクトの大日程を月単位で管理するガントチャート
 - [Org Chart Editor](org-chart-editor/README.md): 階層構造の体制図を作成して PowerPoint に出力するツール
 - [Diagram Studio](diagram-studio/README.md): フローチャートやシステム構成図を描く作図ツール
+- [CSV Editor](csv-editor/README.md): 大きな CSV も開けて、列の並べ替えや値の編集ができる CSV 編集ツール
 - [DB Viewer](db-viewer/README.md): PowerShell、Chrome、sqlplus.exe だけで動く、Oracle データベースの閲覧ツール
 
 ## テスト

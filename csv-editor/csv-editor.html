@@ -1,0 +1,846 @@
+<!doctype html>
+<html lang="ja" data-theme="light">
+<head>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; form-action 'none'; base-uri 'none'">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSV Editor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23217a52'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='2'%3E%3Crect x='6' y='7' width='20' height='18' rx='1.5'/%3E%3Cpath d='M6 13h20M6 19h20M13 7v18M20 7v18'/%3E%3C/g%3E%3C/svg%3E">
+<style>
+[data-theme="light"]{
+  color-scheme:light;
+  --bg:#f4f5f7;--panel:#ffffff;--panel2:#eceef2;--line:#dcdfe6;--grid:#e6e8ed;--text:#1f2430;--muted:#667085;
+  --accent:#217a52;--accent-soft:#dcefe5;--on-accent:#ffffff;--danger:#b42318;--hover:#e9ebf0;--sel:#c6e6d5;--hit:#ffe58a;
+}
+[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#15181e;--panel:#1c2027;--panel2:#242933;--line:#323844;--grid:#2a303a;--text:#e3e6ec;--muted:#98a1b2;
+  --accent:#5ccf98;--accent-soft:#1d3a2d;--on-accent:#0c1a13;--danger:#f97066;--hover:#2b313c;--sel:#24513b;--hit:#7a6210;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);overflow:hidden;font:13px/1.5 system-ui,-apple-system,"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+header{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:7px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+.brand{font-weight:700;margin:0 10px 0 4px;white-space:nowrap}.brand b{color:var(--accent)}
+.btn{height:30px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--panel);cursor:pointer;white-space:nowrap}
+.btn:hover:not(:disabled){background:var(--hover)}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:700}
+.btn.icon{width:30px;padding:0}
+.btn:focus-visible{outline-offset:2px}
+.sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+.grow{flex:1}
+#find{height:30px;width:200px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--bg);outline:0}
+#find:focus{border-color:var(--accent)}
+#main{position:relative;min-height:0;min-width:0}
+/* 表。見えている行だけを描き、全体の高さは下の sizer で作る */
+#grid{position:absolute;inset:0;overflow:auto;background:var(--panel);outline:0}
+#layer{position:sticky;top:0;overflow:clip}
+.hr,.r{position:absolute;left:0;display:flex;height:26px}
+.hr{top:0;z-index:3;height:30px}
+.c,.h,.rn{flex:none;height:100%;border-right:1px solid var(--grid);border-bottom:1px solid var(--grid);padding:0 7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:25px;cursor:cell}
+.h{position:relative;background:var(--panel2);font-weight:700;line-height:29px;cursor:grab;user-select:none}
+.h.sel{background:var(--accent-soft);color:var(--accent)}
+.h .rs{position:absolute;right:-1px;top:0;bottom:0;width:7px;cursor:col-resize}
+.h .rs:hover{background:var(--accent)}
+.rn{position:sticky;left:0;z-index:2;background:var(--panel2);color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;cursor:default}
+.hr .rn{z-index:4}
+.c.sel{box-shadow:inset 0 0 0 2px var(--accent);background:var(--accent-soft)}
+.c.csel{background:var(--accent-soft)}
+.c.hit{background:var(--hit)}
+.c .nl{color:var(--muted);margin:0 2px}
+.r:hover .c{background-color:var(--hover)}
+.r:hover .c.sel,.r:hover .c.csel{background:var(--accent-soft)}
+.drop-mark{position:absolute;top:0;width:3px;background:var(--accent);z-index:6;pointer-events:none}
+.ghost{position:fixed;z-index:70;pointer-events:none;padding:4px 10px;border-radius:6px;background:var(--accent);color:var(--on-accent);font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.25)}
+#editor{position:absolute;z-index:8;margin:0;padding:3px 6px;border:2px solid var(--accent);border-radius:2px;background:var(--panel);color:var(--text);resize:none;outline:0;line-height:20px;white-space:pre;overflow:auto;box-shadow:0 6px 20px rgba(0,0,0,.18)}
+#empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--muted);text-align:center;padding:24px}
+#empty h1{margin:0;font-size:22px;color:var(--text)}
+#empty p{margin:0;max-width:520px}
+#main.dragover #empty,#main.dragover #grid{box-shadow:inset 0 0 0 3px var(--accent)}
+footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:4px 12px;background:var(--panel);border-top:1px solid var(--line);color:var(--muted);font-size:12px;min-height:32px}
+footer b{color:var(--text);font-weight:600}
+footer select{height:24px;border:1px solid var(--line);border-radius:5px;background:var(--panel);font-size:12px}
+footer label{display:flex;align-items:center;gap:4px}
+#fileName{max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dirty{color:#b54708;font-weight:700}
+/* 進み具合・メニュー・通知・ダイアログ */
+#progress{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:rgba(10,12,16,.25)}
+#progress div.box{width:min(420px,90vw);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;box-shadow:0 14px 40px rgba(0,0,0,.3)}
+#progress .bar{height:8px;border-radius:4px;background:var(--panel2);overflow:hidden;margin:10px 0 4px}
+#progress .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .1s}
+#ctx{position:fixed;z-index:60;min-width:200px;background:var(--panel);border:1px solid var(--line);border-radius:7px;padding:4px;box-shadow:0 8px 28px rgba(0,0,0,.28)}
+#ctx button{display:flex;width:100%;gap:10px;padding:6px 10px;border:0;border-radius:4px;background:none;cursor:pointer;text-align:left}
+#ctx button kbd{margin-left:auto;color:var(--muted);font:11px system-ui,sans-serif}
+#ctx button:hover,#ctx button:focus-visible{background:var(--hover);outline:0}
+#ctx button.danger{color:var(--danger)}
+#ctx button:disabled{opacity:.4;cursor:default}
+#ctx hr{border:0;border-top:1px solid var(--line);margin:4px 0}
+#toast{position:fixed;left:50%;bottom:44px;transform:translateX(-50%);z-index:90;display:flex;flex-direction:column;gap:6px;align-items:center;pointer-events:none}
+#toast div{background:var(--text);color:var(--panel);padding:7px 14px;border-radius:7px;max-width:80vw;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+#toast div.err{background:var(--danger);color:#fff}
+dialog{width:min(460px,calc(100vw - 32px));padding:0;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text);box-shadow:0 18px 50px rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(8,10,14,.5)}
+dialog h2{font-size:15px;margin:0;padding:14px 18px 6px}
+dialog .body{padding:4px 18px 8px;display:flex;flex-direction:column;gap:8px;overflow-wrap:anywhere}
+dialog input[type=text]{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);outline:0}
+dialog input[type=text]:focus{border-color:var(--accent)}
+dialog .foot{display:flex;gap:8px;justify-content:flex-end;padding:10px 18px 14px}
+.keys{width:100%;border-collapse:collapse}
+.keys td{padding:4px 2px;border-bottom:1px solid var(--line)}
+.keys td:last-child{text-align:right;white-space:nowrap}
+kbd{font:12px ui-monospace,Consolas,Menlo,monospace;background:var(--panel2);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">CSV <b>Editor</b></div>
+  <button class="btn primary" id="openBtn" title="Ctrl+O">開く</button>
+  <button class="btn" id="saveBtn" title="Ctrl+S" disabled>上書き保存</button>
+  <button class="btn" id="saveAsBtn" title="Ctrl+Shift+S" disabled>名前を付けて保存</button>
+  <i class="sep"></i>
+  <button class="btn icon" id="undoBtn" title="元に戻す(Ctrl+Z)" aria-label="元に戻す" disabled>↶</button>
+  <button class="btn icon" id="redoBtn" title="やり直す(Ctrl+Shift+Z)" aria-label="やり直す" disabled>↷</button>
+  <i class="sep"></i>
+  <button class="btn" id="addRowBtn" title="選んでいる行の下に行を追加します" disabled>行を追加</button>
+  <button class="btn" id="addColBtn" title="選んでいる列の右に列を追加します" disabled>列を追加</button>
+  <i class="sep"></i>
+  <input id="find" type="search" placeholder="検索(Enter で次へ)" spellcheck="false" disabled>
+  <span class="grow"></span>
+  <button class="btn icon" id="helpBtn" title="操作の一覧" aria-label="操作の一覧">?</button>
+  <button class="btn icon" id="themeBtn" title="テーマ切り替え" aria-label="テーマ切り替え">☾</button>
+</header>
+<div id="main">
+  <div id="empty"><h1>CSV Editor</h1><p>「開く」か、CSV ファイルをここへドラッグすると読み込みます。大きなファイルも開けます。データはこの PC の中だけで扱い、外部へは送信しません。</p></div>
+  <div id="grid" tabindex="0" hidden><div id="layer"></div><div id="sizer"></div></div>
+  <textarea id="editor" hidden spellcheck="false"></textarea>
+</div>
+<footer>
+  <span id="fileName">ファイルを開いていません</span><span id="dirty" hidden>● 未保存</span>
+  <span id="dims"></span><span id="pos"></span>
+  <span class="grow"></span>
+  <label><input type="checkbox" id="headerChk" checked> 1行目を見出しにする</label>
+  <label>区切り <select id="delimSel"><option value=",">カンマ</option><option value="&#9;">タブ</option><option value=";">セミコロン</option></select></label>
+  <label>文字コード <select id="encSel"><option value="utf-8">UTF-8</option><option value="utf-8-bom">UTF-8(BOM付き)</option><option value="shift_jis">Shift_JIS</option></select></label>
+  <label>改行 <select id="eolSel"><option value="&#13;&#10;">CRLF</option><option value="&#10;">LF</option></select></label>
+</footer>
+<div id="progress" hidden><div class="box"><b id="progTitle"></b><div class="bar"><i id="progBar"></i></div><span id="progText"></span></div></div>
+<div id="toast" aria-live="polite"></div>
+<input id="fileInput" type="file" accept=".csv,.tsv,.txt,text/csv" hidden>
+<dialog id="dlg"><h2 id="dlgTitle"></h2><div class="body" id="dlgBody"></div><div class="foot" id="dlgFoot"></div></dialog>
+<script>
+(() => {
+'use strict';
+const $ = (s) => document.querySelector(s);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+const MOD = isMac ? '⌘' : 'Ctrl';
+const store = {
+  get(k) { try { return localStorage.getItem('csv.' + k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem('csv.' + k, v); } catch { /* 保存できなくても動作は続ける */ } },
+};
+const ROW_H = 26, HEAD_H = 30, RN_MIN = 56, MAX_PX = 8000000, HISTORY_MAX = 200;
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+/* ---------- 状態 ----------
+   rows は読み込んだ行の配列(各行は文字列の配列)。列の並べ替えは order(表示順 → 元の列番号)を入れ替えるだけで、データは動かさない。
+   cols は元の列番号ごとの { name, w }。列を削除しても order から外すだけなので、元に戻すのも速い */
+const S = {
+  file: null, handle: null, name: '', rows: [], cols: [], order: [], header: true,
+  enc: 'utf-8', delim: ',', eol: '\r\n',
+  sel: { r: 0, c: 0 }, colSel: null, past: [], future: [], savedAt: 0, hist: 0, base: 0, hit: null,
+};
+const nCols = () => S.order.length;
+const val = (r, c) => { const row = S.rows[r]; const v = row && row[S.order[c]]; return v == null ? '' : v; };
+const isDirty = () => S.hist !== S.savedAt;
+
+/* ---------- 通知・進み具合・ダイアログ ---------- */
+function toast(msg, err) { const d = el('div', err ? 'err' : '', msg); $('#toast').append(d); setTimeout(() => d.remove(), err ? 6000 : 2600); }
+function progress(title, ratio, text) {
+  if (title == null) { $('#progress').hidden = true; return; }
+  $('#progress').hidden = false; $('#progTitle').textContent = title;
+  $('#progBar').style.width = `${Math.round(Math.max(0, Math.min(1, ratio)) * 100)}%`; $('#progText').textContent = text || '';
+}
+/** buttons は [{ label, value, primary, danger }]。押したボタンの value を返す(Esc は null) */
+function dialog(title, body, buttons, input) {
+  return new Promise((resolve) => {
+    const d = $('#dlg'); $('#dlgTitle').textContent = title;
+    const b = $('#dlgBody'); b.replaceChildren();
+    if (typeof body === 'string') b.append(el('div', '', body)); else if (body) b.append(body);
+    let inp = null;
+    if (input != null) { inp = el('input'); inp.type = 'text'; inp.value = input; b.append(inp); }
+    const f = $('#dlgFoot'); f.replaceChildren();
+    const done = (v) => { d.onclose = null; d.close(); resolve(v); };
+    for (const bt of buttons) {
+      const x = el('button', `btn${bt.primary ? ' primary' : ''}`, bt.label); x.type = 'button';
+      if (bt.danger) x.style.color = 'var(--danger)';
+      x.onclick = () => done(inp && bt.value === true ? inp.value : bt.value);
+      f.append(x);
+    }
+    d.onclose = () => resolve(null);
+    d.oncancel = (e) => { e.preventDefault(); done(null); };
+    if (inp) inp.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(inp.value); } };
+    d.showModal();
+    (inp || f.querySelector('.primary') || f.lastChild).focus();
+    if (inp) inp.select();
+  });
+}
+
+/* ---------- 文字コード ---------- */
+/** 先頭を見て UTF-8 か Shift_JIS かを決める。BOM があれば UTF-8(BOM付き) */
+function detectEncoding(bytes) {
+  if (bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) return 'utf-8-bom';
+  let end = bytes.length;
+  if (end === 65536) { while (end > 0 && end > bytes.length - 4 && (bytes[end - 1] & 0xC0) === 0x80) end--; if (end > 0 && bytes[end - 1] >= 0xC0) end--; } // 途中で切れた文字は除く
+  try { new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, end)); return 'utf-8'; } catch { return 'shift_jis'; }
+}
+let sjisMap = null;
+/** Shift_JIS への変換表。ブラウザの Shift_JIS の読み取り機能から、文字 → バイト列 の表を作る */
+function sjisTable() {
+  if (sjisMap) return sjisMap;
+  const leads = [], buf = [];
+  for (let a = 0x81; a <= 0xFC; a++) if (a <= 0x9F || a >= 0xE0) leads.push(a);
+  for (const a of leads) for (let b = 0x40; b <= 0xFC; b++) if (b !== 0x7F) buf.push(a, b, 0x0A);
+  const text = new TextDecoder('shift_jis').decode(new Uint8Array(buf)).split('\n');
+  sjisMap = new Map();
+  let k = 0;
+  for (const a of leads) for (let b = 0x40; b <= 0xFC; b++) {
+    if (b === 0x7F) continue;
+    const ch = text[k++];
+    if (ch && ch.length === 1 && ch !== '�' && !sjisMap.has(ch)) sjisMap.set(ch, [a, b]);
+  }
+  for (let x = 0xA1; x <= 0xDF; x++) sjisMap.set(String.fromCharCode(0xFF61 + x - 0xA1), [x]); // 半角カナ
+  return sjisMap;
+}
+/** Shift_JIS で表せない文字を探す(最大 count 件) */
+function unmappable(text, count = 5) {
+  const m = sjisTable(), out = [];
+  for (const ch of text) if (ch.charCodeAt(0) >= 0x80 && !m.has(ch)) { if (!out.includes(ch)) out.push(ch); if (out.length >= count) break; }
+  return out;
+}
+function encodeText(text, enc) {
+  if (enc !== 'shift_jis') return new TextEncoder().encode(text);
+  const m = sjisTable(), out = new Uint8Array(text.length * 2); let n = 0;
+  for (const ch of text) {
+    const c = ch.charCodeAt(0);
+    if (c < 0x80) { out[n++] = c; continue; }
+    const b = m.get(ch);
+    if (b) { for (const x of b) out[n++] = x; } else out[n++] = 0x3F; // 表せない文字は ?(保存の前に確かめる)
+  }
+  return out.subarray(0, n);
+}
+
+/* ---------- CSV の読み取り ---------- */
+/**
+ * 少しずつ渡される文字を、行と項目に分ける。" で囲まれた項目の中の区切り文字・改行・"" を正しく扱う。
+ * 最初に見つけた行の区切り(CRLF / LF / CR)を覚えておき、保存のときに使う
+ */
+function csvReader(delim, onRow) {
+  const D = delim.charCodeAt(0);
+  let field = '', row = [], inQ = false, quoteEnd = false, start = true, cr = false, eol = null;
+  const endField = () => { row.push(field); field = ''; start = true; quoteEnd = false; };
+  const endRow = () => { endField(); onRow(row); row = []; };
+  return {
+    push(s) {
+      let i = 0;
+      const n = s.length;
+      while (i < n) {
+        const c = s.charCodeAt(i);
+        if (cr) { cr = false; if (c === 10) { if (!eol) eol = '\r\n'; i++; continue; } if (!eol) eol = '\r'; }
+        if (inQ) {
+          // 次の " までをまとめて取る
+          const j = s.indexOf('"', i);
+          if (j < 0) { field += s.slice(i); i = n; break; }
+          field += s.slice(i, j); i = j + 1;
+          if (i >= n) { inQ = false; quoteEnd = true; break; } // "" の途中で切れたかもしれない
+          if (s.charCodeAt(i) === 34) { field += '"'; i++; } else { inQ = false; quoteEnd = true; }
+          continue;
+        }
+        if (quoteEnd && c === 34) { field += '"'; inQ = true; quoteEnd = false; i++; continue; } // 塊の境目で切れた ""
+        if (c === D) { endField(); i++; continue; }
+        if (c === 10) { if (!eol) eol = '\n'; endRow(); i++; continue; }
+        if (c === 13) { endRow(); cr = true; i++; continue; }
+        if (c === 34 && start) { inQ = true; start = false; i++; continue; }
+        // 区切りか改行までをまとめて取る
+        let j = i + 1;
+        while (j < n) { const x = s.charCodeAt(j); if (x === D || x === 10 || x === 13) break; j++; }
+        field += s.slice(i, j); start = false; quoteEnd = false; i = j;
+      }
+    },
+    end() {
+      if (cr && !eol) eol = '\r';
+      if (field !== '' || row.length || inQ || quoteEnd || !start) endRow();
+      return { eol: eol || '\r\n', unclosed: inQ };
+    },
+  };
+}
+/** 1行目(" の外)にいちばん多い区切り文字を選ぶ */
+function detectDelim(text, name) {
+  if (/\.tsv$/i.test(name)) return '\t';
+  const counts = { ',': 0, '\t': 0, ';': 0 };
+  let q = false;
+  for (const ch of text.slice(0, 20000)) {
+    if (ch === '"') q = !q;
+    else if (!q && (ch === '\n' || ch === '\r')) break;
+    else if (!q && ch in counts) counts[ch]++;
+  }
+  const best = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+  return best[1] > 0 ? best[0] : ',';
+}
+/** ファイルを少しずつ読みながら区切る。読み終わるまで進み具合を出す */
+async function parseFile(file, enc, delim) {
+  const head = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
+  enc = enc || detectEncoding(head);
+  const decoder = new TextDecoder(enc === 'shift_jis' ? 'shift_jis' : 'utf-8'); // BOM は TextDecoder が取り除く
+  if (!delim) delim = detectDelim(decoder.decode(head.subarray(0, 20000), { stream: false }), file.name);
+  const rows = [];
+  const reader = csvReader(delim, (r) => rows.push(r));
+  const dec = new TextDecoder(enc === 'shift_jis' ? 'shift_jis' : 'utf-8');
+  const stream = file.stream().getReader();
+  let read = 0, last = 0;
+  for (;;) {
+    const { value, done } = await stream.read();
+    if (done) break;
+    read += value.length;
+    reader.push(dec.decode(value, { stream: true }));
+    if (performance.now() - last > 80) { // 画面を止めないよう、ときどき描き直す
+      progress('読み込んでいます…', file.size ? read / file.size : 1, `${rows.length.toLocaleString()} 行`);
+      await tick(); last = performance.now();
+    }
+  }
+  reader.push(dec.decode());
+  const info = reader.end();
+  while (rows.length && rows[rows.length - 1].length === 1 && rows[rows.length - 1][0] === '') rows.pop(); // 末尾の空行
+  return { rows, enc, delim, eol: info.eol, unclosed: info.unclosed };
+}
+
+/* ---------- 開く ---------- */
+const hasFsApi = 'showOpenFilePicker' in window;
+const PICKER = { types: [{ description: 'CSV ファイル', accept: { 'text/csv': ['.csv', '.tsv', '.txt'] } }] };
+async function confirmDiscard() {
+  if (!isDirty()) return true;
+  const r = await dialog('未保存の変更', `「${S.name}」には保存していない変更があります。破棄しますか?`, [{ label: 'キャンセル', value: false }, { label: '破棄する', value: true, danger: true }]);
+  return r === true;
+}
+async function openFile() {
+  if (!await confirmDiscard()) return;
+  if (!hasFsApi) { $('#fileInput').value = ''; $('#fileInput').click(); return; }
+  let h;
+  try { [h] = await window.showOpenFilePicker(PICKER); } catch (e) { if (e.name !== 'AbortError') toast(e.message, true); return; }
+  await load(await h.getFile(), h);
+}
+async function load(file, handle, enc, delim) {
+  endEdit(false);
+  try {
+    progress('読み込んでいます…', 0, '');
+    const t0 = performance.now();
+    const r = await parseFile(file, enc, delim);
+    const width = Math.max(1, ...r.rows.slice(0, 1000).map((x) => x.length));
+    let w = width;
+    for (let i = 1000; i < r.rows.length; i++) if (r.rows[i].length > w) w = r.rows[i].length;
+    Object.assign(S, { file, handle, name: file.name, rows: r.rows, enc: r.enc, delim: r.delim, eol: r.eol, header: true, past: [], future: [], savedAt: 0, hist: 0, base: 0, sel: { r: 0, c: 0 }, colSel: null, hit: null });
+    const names = S.header && S.rows.length ? S.rows.shift() : [];
+    S.cols = Array.from({ length: w }, (_, i) => ({ name: names[i] != null ? names[i] : `列${i + 1}`, w: 0 }));
+    S.order = S.cols.map((_, i) => i);
+    autoWidths();
+    $('#grid').scrollTop = 0; $('#grid').scrollLeft = 0;
+    show();
+    const sec = ((performance.now() - t0) / 1000).toFixed(1);
+    toast(`${file.name} を読み込みました(${S.rows.length.toLocaleString()} 行 × ${w} 列、${sec} 秒)`);
+    if (r.unclosed) toast('最後の " が閉じられていません。ファイルの終わりまでを1つの値として読みました', true);
+  } catch (e) {
+    toast(`読み込めませんでした: ${e.message}`, true);
+  } finally { progress(null); }
+}
+/** 列の幅を、見出しと、先頭・中ほど・末尾の行の長さから決める */
+function autoWidths() {
+  const n = S.rows.length, mid = Math.floor(n / 2);
+  const sample = n <= 600 ? S.rows : [...S.rows.slice(0, 200), ...S.rows.slice(mid, mid + 200), ...S.rows.slice(n - 200)];
+  const len = (s) => { let n = 0; for (const ch of String(s).split('\n')[0].slice(0, 60)) n += ch.charCodeAt(0) < 0x100 ? 1 : 1.8; return n; };
+  S.cols.forEach((c, i) => {
+    let m = len(c.name) + 2;
+    for (const r of sample) if (r[i] != null) m = Math.max(m, len(r[i]));
+    c.w = Math.round(Math.max(64, Math.min(320, m * 8 + 22)));
+  });
+}
+
+/* ---------- 描画 ---------- */
+const grid = $('#grid'), layer = $('#layer'), sizer = $('#sizer');
+const rnWidth = () => Math.max(RN_MIN, String(S.rows.length).length * 8 + 22);
+const colX = (c) => { let x = rnWidth(); for (let i = 0; i < c; i++) x += S.cols[S.order[i]].w; return x; };
+const totalW = () => colX(nCols()) + 40;
+/** 行がとても多いときは、スクロール量を縮めて使う(ブラウザの高さの上限を超えないように) */
+function vMetrics() {
+  const viewH = grid.clientHeight, dataH = S.rows.length * ROW_H + 40, maxVirtual = Math.max(0, dataH - (viewH - HEAD_H));
+  const sizerH = Math.min(MAX_PX, HEAD_H + dataH), maxScroll = Math.max(0, sizerH - viewH);
+  const vt = maxScroll && maxVirtual ? (grid.scrollTop / maxScroll) * maxVirtual : 0;
+  return { viewH, sizerH, maxScroll, maxVirtual, vt: Math.min(vt, maxVirtual) };
+}
+let raf = 0;
+const renderSoon = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); };
+function cellHtml(v) {
+  if (v === '') return '';
+  if (!v.includes('\n') && !v.includes('\r')) return esc(v.length > 400 ? v.slice(0, 400) + '…' : v);
+  return v.slice(0, 400).split(/\r\n|\r|\n/).map(esc).join('<span class="nl">↵</span>'); // セル内の改行は ↵ で示す
+}
+function render() {
+  if (grid.hidden) return;
+  const m = vMetrics(), tw = totalW(), rn = rnWidth(), n = nCols();
+  layer.style.height = `${m.viewH}px`; layer.style.width = `${tw}px`;
+  sizer.style.height = `${Math.max(0, m.sizerH - m.viewH)}px`; sizer.style.width = `${tw}px`;
+  const first = Math.floor(m.vt / ROW_H), off = first * ROW_H - m.vt, count = Math.ceil((m.viewH - HEAD_H) / ROW_H) + 1;
+  const widths = S.order.map((p) => S.cols[p].w);
+  let h = `<div class="hr" style="width:${tw}px"><div class="rn" style="width:${rn}px"></div>`;
+  for (let c = 0; c < n; c++) {
+    const name = S.cols[S.order[c]].name;
+    h += `<div class="h${S.colSel === c ? ' sel' : ''}" data-h="${c}" style="width:${widths[c]}px" title="${esc(name)}(ドラッグで並べ替え、右クリックでメニュー)">${cellHtml(name) || '&nbsp;'}<div class="rs" data-rs="${c}"></div></div>`;
+  }
+  h += '</div>';
+  for (let k = 0; k < count; k++) {
+    const r = first + k;
+    if (r >= S.rows.length) break;
+    h += `<div class="r" data-row="${r}" style="top:${HEAD_H + off + k * ROW_H}px;width:${tw}px"><div class="rn" style="width:${rn}px" data-rn="${r}">${r + 1}</div>`;
+    for (let c = 0; c < n; c++) {
+      const v = val(r, c), sel = S.sel.r === r && S.sel.c === c, hit = S.hit && S.hit.r === r && S.hit.c === c;
+      h += `<div class="c${sel ? ' sel' : S.colSel === c ? ' csel' : ''}${hit && !sel ? ' hit' : ''}" data-r="${r}" data-c="${c}" style="width:${widths[c]}px">${cellHtml(v)}</div>`;
+    }
+    h += '</div>';
+  }
+  layer.innerHTML = h;
+  if (!$('#editor').hidden) placeEditor();
+}
+grid.addEventListener('scroll', renderSoon);
+new ResizeObserver(renderSoon).observe(grid);
+function show() {
+  const has = !!S.file;
+  $('#empty').hidden = has; grid.hidden = !has;
+  for (const id of ['#saveAsBtn', '#addRowBtn', '#addColBtn', '#find']) $(id).disabled = !has;
+  $('#saveBtn').disabled = !has;
+  render(); status();
+}
+function status() {
+  $('#fileName').textContent = S.file ? S.name : 'ファイルを開いていません';
+  $('#dirty').hidden = !isDirty();
+  $('#dims').textContent = S.file ? `${S.rows.length.toLocaleString()} 行 × ${nCols()} 列` : '';
+  $('#pos').textContent = S.file && nCols() ? `${S.sel.r + 1} 行目・${S.cols[S.order[S.sel.c]] ? S.cols[S.order[S.sel.c]].name || `${S.sel.c + 1} 列目` : ''}` : '';
+  $('#headerChk').checked = S.header; $('#delimSel').value = S.delim; $('#encSel').value = S.enc; $('#eolSel').value = S.eol;
+  $('#undoBtn').disabled = !S.past.length; $('#redoBtn').disabled = !S.future.length;
+  document.title = `${isDirty() ? '● ' : ''}${S.name || 'CSV Editor'} - CSV Editor`;
+}
+/** 選んだセルが見えるようにスクロールする */
+function reveal(r, c) {
+  const m = vMetrics(), dataView = m.viewH - HEAD_H - 18;
+  let vt = m.vt;
+  if (r * ROW_H < vt) vt = r * ROW_H; else if ((r + 1) * ROW_H > vt + dataView) vt = (r + 1) * ROW_H - dataView;
+  if (vt !== m.vt) grid.scrollTop = m.maxVirtual ? (vt / m.maxVirtual) * m.maxScroll : 0;
+  const x = colX(c), w = S.cols[S.order[c]] ? S.cols[S.order[c]].w : 0, rn = rnWidth();
+  if (x - rn < grid.scrollLeft) grid.scrollLeft = x - rn; else if (x + w > grid.scrollLeft + grid.clientWidth - 18) grid.scrollLeft = x + w - grid.clientWidth + 18;
+}
+function select(r, c, keepCol) {
+  r = Math.max(0, Math.min(S.rows.length - 1, r)); c = Math.max(0, Math.min(nCols() - 1, c));
+  S.sel = { r, c }; if (!keepCol) S.colSel = null;
+  reveal(r, c); render(); status();
+}
+
+/* ---------- 元に戻す・やり直す ---------- */
+/* 操作は { undo, redo, label } として積む。どれも小さな差分だけを持つので、大きなファイルでも軽い */
+function apply(op) {
+  op.redo();
+  S.past.push(op); if (S.past.length > HISTORY_MAX) S.base = S.past.shift().at; // 古い操作は捨てる
+  S.future = []; S.hist = (S.hist || 0) + 1; op.at = S.hist;
+  render(); status();
+}
+function undo() { const op = S.past.pop(); if (!op) return; op.undo(); S.future.push(op); S.hist = S.past.length ? S.past[S.past.length - 1].at : S.base; render(); status(); }
+function redo() { const op = S.future.pop(); if (!op) return; op.redo(); S.past.push(op); S.hist = op.at; render(); status(); }
+const setCell = (r, c, v) => { const p = S.order[c]; const row = S.rows[r]; while (row.length <= p) row.push(''); row[p] = v; };
+function editCell(r, c, v) {
+  const old = val(r, c);
+  if (old === v) return;
+  apply({ redo: () => setCell(r, c, v), undo: () => setCell(r, c, old) });
+}
+function moveColumn(from, to) {
+  to = Math.max(0, Math.min(nCols() - 1, to));
+  if (from === to) return;
+  const mv = (a, b) => { const [p] = S.order.splice(a, 1); S.order.splice(b, 0, p); };
+  apply({ redo: () => { mv(from, to); S.colSel = to; S.sel.c = to; }, undo: () => { mv(to, from); S.colSel = from; S.sel.c = from; } });
+  reveal(S.sel.r, to); render();
+}
+function insertColumn(at) {
+  const p = S.cols.length;
+  S.cols.push({ name: `列${p + 1}`, w: 100 });
+  apply({ redo: () => { S.order.splice(at, 0, p); S.colSel = at; S.sel.c = at; }, undo: () => { S.order.splice(at, 1); S.colSel = null; S.sel.c = Math.min(S.sel.c, nCols() - 1); } });
+}
+function deleteColumn(c) {
+  if (nCols() <= 1) { toast('最後の列は削除できません', true); return; }
+  const p = S.order[c];
+  apply({ redo: () => { S.order.splice(c, 1); S.colSel = null; S.sel.c = Math.min(c, nCols() - 1); }, undo: () => { S.order.splice(c, 0, p); S.colSel = c; S.sel.c = c; } });
+}
+function renameColumn(c, name) {
+  const p = S.order[c], old = S.cols[p].name;
+  if (old === name) return;
+  apply({ redo: () => { S.cols[p].name = name; }, undo: () => { S.cols[p].name = old; } });
+}
+function insertRow(at) {
+  apply({ redo: () => { S.rows.splice(at, 0, []); S.sel.r = at; }, undo: () => { S.rows.splice(at, 1); S.sel.r = Math.min(at, S.rows.length - 1); } });
+  reveal(at, S.sel.c); render();
+}
+function deleteRow(r) {
+  if (!S.rows.length) return;
+  const [row] = [S.rows[r]];
+  apply({ redo: () => { S.rows.splice(r, 1); if (!S.rows.length) S.rows.push([]); S.sel.r = Math.min(r, S.rows.length - 1); }, undo: () => { if (S.rows.length === 1 && !S.rows[0].length && r === 0) S.rows.length = 0; S.rows.splice(r, 0, row); S.sel.r = r; } });
+}
+/** 1行目を見出しにする / しない。見出しと最初の行を入れ替える */
+function setHeader(on) {
+  if (on === S.header) return;
+  const names = S.cols.map((c) => c.name);
+  const toHeader = () => { const first = S.rows.shift() || []; S.cols.forEach((c, i) => { c.name = first[i] != null ? first[i] : ''; }); S.header = true; };
+  const toRow = () => { S.rows.unshift(S.cols.map((c) => c.name)); S.cols.forEach((c, i) => { c.name = `列${i + 1}`; }); S.header = false; };
+  apply(on ? { redo: toHeader, undo: () => { S.rows.unshift(S.cols.map((c) => c.name)); S.cols.forEach((c, i) => { c.name = names[i]; }); S.header = false; } }
+    : { redo: toRow, undo: () => { S.rows.shift(); S.cols.forEach((c, i) => { c.name = names[i]; }); S.header = true; } });
+  $('#headerChk').checked = S.header;
+}
+
+/* ---------- セルの編集 ---------- */
+const editor = $('#editor');
+let editing = null;
+function placeEditor() {
+  if (!editing) return;
+  const { r, c } = editing, m = vMetrics();
+  const x = colX(c) - grid.scrollLeft, y = HEAD_H + r * ROW_H - m.vt, w = Math.max(S.cols[S.order[c]].w, 120);
+  const lines = Math.min(10, Math.max(1, editor.value.split('\n').length));
+  editor.style.left = `${x}px`; editor.style.top = `${y}px`;
+  editor.style.width = `${Math.min(Math.max(w, 240), grid.clientWidth - 20)}px`; editor.style.height = `${Math.max(ROW_H, lines * 20 + 10)}px`;
+}
+function startEdit(text) {
+  if (!S.file || !nCols() || !S.rows.length) return;
+  editing = { ...S.sel };
+  editor.value = text != null ? text : val(editing.r, editing.c);
+  editor.hidden = false;
+  placeEditor();
+  editor.focus();
+  if (text == null) editor.setSelectionRange(editor.value.length, editor.value.length);
+}
+function endEdit(save, move) {
+  if (!editing) return;
+  const { r, c } = editing;
+  editing = null; editor.hidden = true;
+  if (save) editCell(r, c, editor.value);
+  if (move) select(r + move[0], c + move[1]);
+  grid.focus();
+}
+editor.addEventListener('input', placeEditor);
+editor.addEventListener('keydown', (e) => {
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.key === 'Escape') { e.preventDefault(); endEdit(false); return; }
+  // Alt+Enter(Excel と同じ)か Shift+Enter で、セルの中に改行を入れる
+  if (e.key === 'Enter' && (e.altKey || e.shiftKey)) { e.preventDefault(); const a = editor.selectionStart; editor.setRangeText('\n', a, editor.selectionEnd, 'end'); placeEditor(); return; }
+  if (e.key === 'Enter') { e.preventDefault(); endEdit(true, [1, 0]); return; }
+  if (e.key === 'Tab') { e.preventDefault(); endEdit(true, [0, e.shiftKey ? -1 : 1]); }
+});
+editor.addEventListener('blur', () => { if (editing) endEdit(true); });
+
+/* ---------- マウス ---------- */
+const hitCell = (e) => { const t = e.target.closest && e.target.closest('[data-r]'); return t ? { r: +t.dataset.r, c: +t.dataset.c } : null; };
+let lastClick = null;
+grid.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const rs = e.target.closest('[data-rs]');
+  if (rs) { startResize(e, +rs.dataset.rs); return; }
+  const h = e.target.closest('[data-h]');
+  if (h) { startColumnDrag(e, +h.dataset.h); return; }
+  const rnEl = e.target.closest('[data-rn]');
+  if (rnEl) { select(+rnEl.dataset.rn, S.sel.c); return; }
+  const hit = hitCell(e);
+  if (!hit) return;
+  const dbl = lastClick && lastClick.r === hit.r && lastClick.c === hit.c && e.timeStamp - lastClick.t < 400;
+  lastClick = { ...hit, t: e.timeStamp };
+  e.preventDefault(); grid.focus();
+  select(hit.r, hit.c);
+  if (dbl) startEdit();
+});
+/** 見出しをドラッグして列を並べ替える。動かさずに離したら列を選ぶ */
+let lastHead = null;
+function startColumnDrag(e, from) {
+  e.preventDefault(); grid.focus();
+  const x0 = e.clientX; let ghost = null, mark = null, to = from;
+  const target = (clientX) => {
+    const gx = clientX - grid.getBoundingClientRect().left + grid.scrollLeft;
+    let x = rnWidth();
+    for (let c = 0; c < nCols(); c++) { const w = S.cols[S.order[c]].w; if (gx < x + w / 2) return c; x += w; }
+    return nCols();
+  };
+  const move = (ev) => {
+    if (!ghost && Math.abs(ev.clientX - x0) < 5) return;
+    if (!ghost) { ghost = el('div', 'ghost', S.cols[S.order[from]].name || `${from + 1} 列目`); document.body.append(ghost); mark = el('div', 'drop-mark'); }
+    ghost.style.left = `${ev.clientX + 12}px`; ghost.style.top = `${ev.clientY + 8}px`;
+    const slot = target(ev.clientX);
+    to = slot > from ? slot - 1 : slot;
+    mark.style.left = `${colX(slot) - 1}px`; mark.style.height = `${grid.clientHeight}px`;
+    layer.append(mark); // 描き直しで消えるので毎回付け直す
+    const g = grid.getBoundingClientRect(); // 端に近づいたら横にスクロールする
+    if (ev.clientX > g.right - 30) grid.scrollLeft += 20; else if (ev.clientX < g.left + rnWidth() + 30) grid.scrollLeft -= 20;
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+    if (ghost) { ghost.remove(); if (mark) mark.remove(); moveColumn(from, to); return; }
+    const dbl = lastHead && lastHead.c === from && performance.now() - lastHead.t < 400; // 見出しのダブルクリックで列名を変える
+    lastHead = { c: from, t: performance.now() };
+    S.colSel = from; S.sel.c = from; render(); status();
+    if (dbl) { lastHead = null; askRename(from); }
+  };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+}
+function startResize(e, c) {
+  e.preventDefault(); e.stopPropagation();
+  const col = S.cols[S.order[c]], x0 = e.clientX, w0 = col.w;
+  const move = (ev) => { col.w = Math.max(40, Math.min(1200, w0 + ev.clientX - x0)); renderSoon(); };
+  const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+}
+
+/* ---------- 右クリックメニュー ---------- */
+function hideMenu() { const m = $('#ctx'); if (m) m.remove(); }
+function showMenu(x, y, items) {
+  hideMenu();
+  const m = el('div'); m.id = 'ctx'; m.setAttribute('role', 'menu');
+  for (const it of items) {
+    if (it === '-') { m.append(el('hr')); continue; }
+    const b = el('button', it.danger ? 'danger' : ''); b.type = 'button'; b.append(el('span', '', it.label));
+    if (it.key) b.append(el('kbd', '', it.key));
+    b.disabled = !!it.disabled;
+    b.onclick = () => { hideMenu(); it.run(); };
+    m.append(b);
+  }
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  m.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 6))}px`; m.style.top = `${Math.max(4, Math.min(y, innerHeight - r.height - 6))}px`;
+  m.querySelector('button:not(:disabled)').focus();
+}
+async function askRename(c) {
+  const name = await dialog('列名の変更', null, [{ label: 'キャンセル', value: null }, { label: '変更', value: true, primary: true }], S.cols[S.order[c]].name);
+  if (name != null) renameColumn(c, name);
+  grid.focus();
+}
+function columnMenu(c) {
+  const last = nCols() - 1;
+  return [
+    { label: '左へ移動', key: `${MOD}+Shift+←`, disabled: c === 0, run: () => moveColumn(c, c - 1) },
+    { label: '右へ移動', key: `${MOD}+Shift+→`, disabled: c === last, run: () => moveColumn(c, c + 1) },
+    { label: '先頭へ移動', disabled: c === 0, run: () => moveColumn(c, 0) },
+    { label: '末尾へ移動', disabled: c === last, run: () => moveColumn(c, last) },
+    '-',
+    { label: '左に列を挿入', run: () => insertColumn(c) },
+    { label: '右に列を挿入', run: () => insertColumn(c + 1) },
+    { label: '列名の変更', run: () => askRename(c) },
+    '-',
+    { label: '列を削除', danger: true, disabled: nCols() <= 1, run: () => deleteColumn(c) },
+  ];
+}
+function rowMenu(r) {
+  return [
+    { label: '上に行を挿入', run: () => insertRow(r) },
+    { label: '下に行を挿入', run: () => insertRow(r + 1) },
+    '-',
+    { label: '行を削除', danger: true, run: () => deleteRow(r) },
+  ];
+}
+grid.addEventListener('contextmenu', (e) => {
+  const h = e.target.closest('[data-h]'), rnEl = e.target.closest('[data-rn]'), hit = hitCell(e);
+  if (!h && !rnEl && !hit) return;
+  e.preventDefault();
+  if (h) { const c = +h.dataset.h; S.colSel = c; S.sel.c = c; render(); status(); showMenu(e.clientX, e.clientY, columnMenu(c)); return; }
+  const r = rnEl ? +rnEl.dataset.rn : hit.r;
+  if (hit) select(hit.r, hit.c); else select(r, S.sel.c);
+  showMenu(e.clientX, e.clientY, [...(hit ? [{ label: 'セルを編集', key: 'Enter', run: () => startEdit() }, '-'] : []), ...rowMenu(r), '-', ...columnMenu(S.sel.c).slice(0, 4)]);
+});
+document.addEventListener('mousedown', (e) => { if (!e.target.closest('#ctx')) hideMenu(); });
+
+/* ---------- キーボード ---------- */
+grid.addEventListener('keydown', (e) => {
+  if (!S.file || $('#ctx')) return;
+  const mod = isMac ? e.metaKey : e.ctrlKey, { r, c } = S.sel;
+  if (mod && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); moveColumn(c, c + (e.key === 'ArrowLeft' ? -1 : 1)); return; } // 列の並べ替え
+  const page = Math.max(1, Math.floor((grid.clientHeight - HEAD_H) / ROW_H) - 1);
+  const moves = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1], PageUp: [-page, 0], PageDown: [page, 0] };
+  if (moves[e.key] && !e.altKey) {
+    e.preventDefault();
+    if (mod && e.key === 'ArrowUp') select(0, c); else if (mod && e.key === 'ArrowDown') select(S.rows.length - 1, c);
+    else if (mod && e.key === 'ArrowLeft') select(r, 0); else if (mod && e.key === 'ArrowRight') select(r, nCols() - 1);
+    else select(r + moves[e.key][0], c + moves[e.key][1]);
+    return;
+  }
+  if (e.key === 'Home') { e.preventDefault(); select(mod ? 0 : r, 0); return; }
+  if (e.key === 'End') { e.preventDefault(); select(mod ? S.rows.length - 1 : r, nCols() - 1); return; }
+  if (e.key === 'Tab') { e.preventDefault(); select(r, c + (e.shiftKey ? -1 : 1)); return; }
+  if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); startEdit(); return; }
+  if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); editCell(r, c, ''); return; }
+  if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+    e.preventDefault();
+    const x = colX(c) - grid.scrollLeft + grid.getBoundingClientRect().left, y = grid.getBoundingClientRect().top + HEAD_H + 10;
+    showMenu(x, y, S.colSel === c ? columnMenu(c) : [...rowMenu(r), '-', ...columnMenu(c).slice(0, 4)]);
+    return;
+  }
+  if (mod && !e.shiftKey && !e.altKey && e.code === 'KeyC') { e.preventDefault(); navigator.clipboard.writeText(val(r, c)).then(() => toast('コピーしました'), () => toast('コピーできませんでした', true)); return; }
+  if (mod && !e.shiftKey && !e.altKey && e.code === 'KeyX') { e.preventDefault(); const v = val(r, c); navigator.clipboard.writeText(v).then(() => editCell(r, c, '')); return; }
+  // 文字を打つと、そのセルを打った文字で書き換え始める(Excel と同じ)。日本語入力の途中も受け付ける
+  if (!mod && !e.altKey && (e.key.length === 1 || e.key === 'Process' || e.keyCode === 229)) startEdit('');
+});
+grid.addEventListener('paste', (e) => {
+  if (!S.file || editing) return;
+  const text = e.clipboardData.getData('text/plain');
+  e.preventDefault();
+  editCell(S.sel.r, S.sel.c, text.replace(/\r\n?$/, ''));
+});
+document.addEventListener('keydown', (e) => {
+  if ($('#dlg').open) return;
+  const mod = isMac ? e.metaKey : e.ctrlKey;
+  if (!mod || e.altKey) return;
+  const k = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : e.key.toLowerCase(); // IME がオンでも文字キーは位置で判定する
+  if (editing && k !== 's') return;
+  if (k === 'o') { e.preventDefault(); openFile(); } else if (k === 's') { e.preventDefault(); if (editing) endEdit(true); if (S.file) (e.shiftKey ? saveAs : save)(); } else if (k === 'f') { e.preventDefault(); if (S.file) { $('#find').focus(); $('#find').select(); } } else if (k === 'z' && document.activeElement !== $('#find')) { e.preventDefault(); if (e.shiftKey) redo(); else undo(); } else if (k === 'y' && document.activeElement !== $('#find')) { e.preventDefault(); redo(); }
+});
+
+/* ---------- 検索 ---------- */
+function findNext(back) {
+  const q = $('#find').value;
+  if (!q || !S.rows.length) return;
+  const n = nCols(), total = S.rows.length * n, start = S.sel.r * n + S.sel.c, low = q.toLowerCase();
+  for (let k = 1; k <= total; k++) {
+    const i = ((back ? start - k : start + k) % total + total) % total, r = Math.floor(i / n), c = i % n;
+    if (val(r, c).toLowerCase().includes(low)) { S.hit = { r, c }; select(r, c); return; }
+  }
+  S.hit = null; render(); toast(`「${q}」は見つかりません`, true);
+}
+$('#find').addEventListener('keydown', (e) => {
+  if (e.isComposing) return;
+  if (e.key === 'Enter') { e.preventDefault(); findNext(e.shiftKey); }
+  if (e.key === 'Escape') { e.preventDefault(); S.hit = null; grid.focus(); render(); }
+});
+
+/* ---------- 保存 ---------- */
+/** CSV の1行を作る。区切り文字・"・改行を含む値は " で囲み、中の " は "" にする */
+function csvLine(values, delim) {
+  return values.map((v) => (v.includes(delim) || v.includes('"') || v.includes('\n') || v.includes('\r') ? `"${v.replace(/"/g, '""')}"` : v)).join(delim);
+}
+/** 全体を少しずつ文字に組み立てて渡す。大きなファイルでも一度に大きな文字列を作らない */
+async function writeCsv(write) {
+  const { delim, eol } = S, n = nCols(), CH = 5000;
+  if (S.enc === 'utf-8-bom') await write(new Uint8Array([0xEF, 0xBB, 0xBF]));
+  if (S.header) await write(encodeText(csvLine(S.order.map((p) => S.cols[p].name), delim) + eol, S.enc));
+  for (let i = 0; i < S.rows.length; i += CH) {
+    let s = '';
+    const end = Math.min(S.rows.length, i + CH);
+    for (let r = i; r < end; r++) { const vals = new Array(n); for (let c = 0; c < n; c++) vals[c] = val(r, c); s += csvLine(vals, delim) + eol; }
+    await write(encodeText(s, S.enc));
+    progress('保存しています…', end / S.rows.length, `${end.toLocaleString()} / ${S.rows.length.toLocaleString()} 行`);
+    await tick();
+  }
+}
+/** Shift_JIS で保存するとき、表せない文字があれば確かめる。続けるなら true */
+async function checkEncoding() {
+  if (S.enc !== 'shift_jis') return true;
+  let bad = unmappable(S.header ? S.order.map((p) => S.cols[p].name).join('') : '');
+  for (let r = 0; r < S.rows.length && bad.length < 5; r++) for (let c = 0; c < nCols() && bad.length < 5; c++) { const v = val(r, c); if (/[^\x00-\x7F]/.test(v)) bad = [...new Set([...bad, ...unmappable(v)])]; }
+  if (!bad.length) return true;
+  const r = await dialog('Shift_JIS で表せない文字があります', `「${bad.slice(0, 5).join(' ')}」などの文字は Shift_JIS で保存できません。`, [{ label: 'キャンセル', value: null }, { label: '? に置き換えて保存', value: 'replace' }, { label: 'UTF-8 で保存', value: 'utf8', primary: true }]);
+  if (r === 'utf8') { S.enc = 'utf-8-bom'; $('#encSel').value = S.enc; return true; }
+  return r === 'replace';
+}
+async function writeTo(handle) {
+  const w = await handle.createWritable();
+  try { await writeCsv((b) => w.write(b)); await w.close(); } catch (e) { await w.abort(); throw e; }
+  S.handle = handle; S.name = (await handle.getFile()).name;
+}
+async function save() {
+  if (!S.file) return;
+  if (!S.handle) { await saveAs(); return; }
+  if (!await checkEncoding()) return;
+  try {
+    if (S.handle.requestPermission && await S.handle.requestPermission({ mode: 'readwrite' }) !== 'granted') { toast('ファイルへの書き込みが許可されませんでした', true); return; }
+    progress('保存しています…', 0, '');
+    await writeTo(S.handle);
+    S.savedAt = S.hist; status(); toast(`${S.name} に保存しました`);
+  } catch (e) { toast(`保存できませんでした: ${e.message}`, true); } finally { progress(null); }
+}
+async function saveAs() {
+  if (!S.file || !await checkEncoding()) return;
+  try {
+    if (!('showSaveFilePicker' in window)) { // 使えないブラウザはダウンロードで保存する
+      progress('保存しています…', 0, '');
+      const parts = []; await writeCsv(async (b) => { parts.push(b); });
+      const a = el('a'); a.href = URL.createObjectURL(new Blob(parts, { type: 'text/csv' })); a.download = S.name || 'data.csv'; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      S.savedAt = S.hist; status(); toast(`${a.download} をダウンロードしました`);
+      return;
+    }
+    const h = await window.showSaveFilePicker({ ...PICKER, suggestedName: S.name || 'data.csv' });
+    progress('保存しています…', 0, '');
+    await writeTo(h);
+    S.savedAt = S.hist; status(); toast(`${S.name} に保存しました`);
+  } catch (e) { if (e.name !== 'AbortError') toast(`保存できませんでした: ${e.message}`, true); } finally { progress(null); }
+}
+
+/* ---------- 下の帯の設定 ---------- */
+$('#headerChk').onchange = () => { setHeader($('#headerChk').checked); grid.focus(); };
+/** 区切り文字と文字コードは、読み直すか、保存のときだけ変えるかを選ぶ */
+async function changeFormat(key, value, label) {
+  const r = await dialog(`${label}の変更`, `${label}を変えて、ファイルを読み直しますか? それとも、保存するときの${label}だけを変えますか?`, [
+    { label: 'キャンセル', value: null }, { label: '保存のときだけ変える', value: 'save' }, { label: '読み直す', value: 'reload', primary: true }]);
+  if (r === 'reload') {
+    if (!await confirmDiscard()) { show(); return; }
+    await load(S.file, S.handle, key === 'enc' ? value : S.enc, key === 'delim' ? value : S.delim);
+    if (key === 'enc') { S.enc = value; show(); }
+    return;
+  }
+  if (r === 'save') { const old = S[key]; apply({ redo: () => { S[key] = value; }, undo: () => { S[key] = old; } }); }
+  show();
+}
+$('#delimSel').onchange = () => changeFormat('delim', $('#delimSel').value, '区切り文字');
+$('#encSel').onchange = () => changeFormat('enc', $('#encSel').value, '文字コード');
+$('#eolSel').onchange = () => { const old = S.eol, v = $('#eolSel').value; apply({ redo: () => { S.eol = v; }, undo: () => { S.eol = old; } }); };
+
+/* ---------- ボタンと起動 ---------- */
+$('#openBtn').onclick = openFile;
+$('#saveBtn').onclick = save;
+$('#saveAsBtn').onclick = saveAs;
+$('#undoBtn').onclick = undo;
+$('#redoBtn').onclick = redo;
+$('#addRowBtn').onclick = () => insertRow(S.rows.length ? S.sel.r + 1 : 0);
+$('#addColBtn').onclick = () => insertColumn(nCols() ? S.sel.c + 1 : 0);
+$('#fileInput').onchange = async (e) => { const f = e.target.files[0]; if (f) await load(f, null); };
+$('#helpBtn').onclick = () => {
+  const t = el('table', 'keys');
+  for (const [a, b] of [['開く / 上書き保存 / 名前を付けて保存', `${MOD}+O / ${MOD}+S / ${MOD}+Shift+S`], ['セルの編集', 'ダブルクリック / Enter / F2 / 文字を打つ'], ['編集の確定 / 取り消し', 'Enter・Tab / Esc'], ['セル内の改行', 'Alt+Enter / Shift+Enter'], ['移動', '矢印キー / Tab / PageUp・PageDown'], ['端へ移動', `${MOD}+矢印キー / Home・End`], ['列の並べ替え', `見出しをドラッグ / ${MOD}+Shift+←→`], ['列の幅', '見出しの右端をドラッグ'], ['行・列の追加と削除', '右クリック'], ['値を消す', 'Delete'], ['コピー / 切り取り / 貼り付け', `${MOD}+C / ${MOD}+X / ${MOD}+V`], ['検索', `${MOD}+F(Enter で次、Shift+Enter で前)`], ['元に戻す / やり直す', `${MOD}+Z / ${MOD}+Shift+Z`]]) {
+    const tr = el('tr'); tr.append(el('td', '', a)); const td = el('td'); td.append(el('kbd', '', b)); tr.append(td); t.append(tr);
+  }
+  dialog('操作の一覧', t, [{ label: '閉じる', value: null, primary: true }]);
+};
+function setTheme(t) { document.documentElement.dataset.theme = t; $('#themeBtn').textContent = t === 'dark' ? '☀' : '☾'; store.set('theme', t); }
+$('#themeBtn').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+setTheme(store.get('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+// ファイルをドラッグで開く
+const main = $('#main');
+main.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); main.classList.add('dragover'); } });
+main.addEventListener('dragleave', () => main.classList.remove('dragover'));
+main.addEventListener('drop', async (e) => {
+  main.classList.remove('dragover');
+  const item = [...e.dataTransfer.items].find((i) => i.kind === 'file');
+  if (!item) return;
+  e.preventDefault();
+  // items はイベントの間しか使えないので、待つ前に取り出しておく
+  const hp = item.getAsFileSystemHandle ? item.getAsFileSystemHandle().catch(() => null) : null, f = item.getAsFile();
+  if (!await confirmDiscard()) return;
+  const h = hp && await hp;
+  await load(h && h.kind === 'file' ? await h.getFile() : f, h && h.kind === 'file' ? h : null);
+});
+window.addEventListener('beforeunload', (e) => { if (isDirty()) { e.preventDefault(); e.returnValue = ''; } });
+function boot() { show(); }
+boot();
+})();
+</script>
+</body>
+</html>
