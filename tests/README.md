@@ -47,6 +47,7 @@ node markdown-outline.test.mjs  # 1つだけ実行して詳細を見る
 | `markdown-paste-table.test.mjs` | Markdown Studio の Excel の表の貼り付け(見出し、右寄せ、`\|` と改行、前後の空行、そのまま貼る場合) |
 | `markdown-emoji.test.mjs` | Markdown Studio の絵文字入力(検索、挿入と元に戻す、選択範囲の置き換え、最近使ったもの、キーボード操作) |
 | `markdown-folding.test.mjs` | Markdown Studio の見出しの折りたたみ |
+| `html-studio-json.test.mjs` | HTML Studio の JSON(読み取り、エラーの位置、整形で値が変わらないこと、ツリー表示、エディタの位置への移動) |
 | `html-studio-editor.test.mjs` | HTML Studio のインデント、折り返し、新規作成の名前 |
 | `db-viewer.test.mjs` | DB Viewer の接続、テーブル一覧、テーブル名のコピー、列の定義、絞り込み(範囲と yyyymmdd の日付を含む)、並べ替え、ページ送り、件数、SQL の実行と SELECT 以外の拒否、SQL の履歴とフォルダ分けした保存、CSV 保存、トークンと宛先の確認、古い sqlplus への対応、通信先が自分のサーバーだけであること。sqlplus の代わりに `fixtures/mock-sqlplus.py` を使う。PowerShell(`pwsh`)がない環境では省略する |
 

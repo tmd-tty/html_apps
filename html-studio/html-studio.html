@@ -62,6 +62,22 @@ body.no-sidebar #sidebar,body.no-sidebar #resizer{display:none}
 .row.open .tw svg{transform:rotate(90deg)}
 .row svg.i{width:15px;height:15px}
 .row .nm{overflow:hidden;text-overflow:ellipsis}
+/* JSON のプレビュー */
+#preview.json{padding:0}
+.jv-bar{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:6px;padding:8px 14px;background:var(--panel2);border-bottom:1px solid var(--line)}
+.jv-info{flex:1;color:var(--muted);font-size:12px}
+.jv{padding:6px 0 30px;font:13px/1.6 ui-monospace,Consolas,Menlo,monospace}
+.jv-row{white-space:nowrap;cursor:pointer;padding-right:12px}
+.jv-row:hover{background:var(--hover)}
+.jv-tw{display:inline-block;width:16px;color:var(--muted);font-size:9px;text-align:center}
+.jv-key{color:var(--jv-key)}.jv-colon{color:var(--muted)}
+.jv-string{color:var(--jv-str)}.jv-number{color:var(--jv-num)}.jv-bool,.jv-null{color:var(--jv-kw)}
+.jv-sum{color:var(--muted)}.jv-end{color:var(--muted);cursor:default}.jv-end:hover{background:none}
+.jv-more{margin:2px 0}
+.json-err{margin:18px;padding:12px 14px;border:1px solid var(--danger);border-radius:8px;color:var(--danger);display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+[data-theme="light"]{--jv-key:#1d4f91;--jv-str:#2f7a3a;--jv-num:#b54708;--jv-kw:#7a3fc0}
+[data-theme="dark"]{--jv-key:#8ab4f8;--jv-str:#8bd49c;--jv-num:#f5a65b;--jv-kw:#c79bf2}
+.ic-json{color:#c98a2e}
 .ic-dir{color:#c99a2e}.ic-md{color:#3f86c9}.ic-img{color:#b3599f}.ic-file{color:var(--muted)}
 .side-empty{padding:18px 14px;color:var(--muted)}
 
@@ -124,6 +140,7 @@ pre.plain{margin:0;font:13px/1.6 ui-monospace,Menlo,Consolas,"BIZ UDGothic",mono
 .modal input[type=text]{width:100%;height:34px;padding:0 10px;font:inherit;font-size:14px;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:6px;outline:0}
 .modal input[type=text]:focus{border-color:var(--accent)}
 .btn{height:32px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:var(--panel);cursor:pointer}
+.btn.sm{height:26px;padding:0 10px;font-size:12px}
 .btn:hover{background:var(--hover)}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--panel);font-weight:700}
 .btn.danger{color:var(--danger);border-color:var(--danger)}
@@ -213,6 +230,7 @@ const store = {
 };
 
 const ICONS = {
+  json: '<path d="M8 4c-2 0-2 1.5-2 3.5S5 11 4 12c1 1 2 2.5 2 4.5S6 20 8 20M16 4c2 0 2 1.5 2 3.5s1 3.5 2 4.5c-1 1-2 2.5-2 4.5s0 3.5-2 3.5"/>',
   menu: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   folderOpen: '<path d="M3 8V6a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v1"/><path d="M3 19l2.4-8.5A2 2 0 0 1 7.3 9H21l-2.3 8.5a2 2 0 0 1-2 1.5H5a2 2 0 0 1-2-2V8"/>',
   folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -391,6 +409,7 @@ function idb(mode, fn) {
 const TEXT_MAX = 10 * 1024 * 1024;
 const IMG_RE = /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif)$/i;
 const HTML_RE = /\.(html?|xhtml)$/i;
+const JSON_RE = /\.(json|geojson)$/i;
 const SKIP = new Set(['.git', 'node_modules', '.DS_Store', '__pycache__', '.Trash', 'Thumbs.db']);
 const join = (a, b) => (a ? a + '/' + b : b);
 const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
@@ -492,6 +511,7 @@ async function closeAllTabs() { for (const t of [...state.tabs]) if (!await clos
 function fileIcon(n) {
   if (IMG_RE.test(n)) return icon('image', 'ic-img');
   if (HTML_RE.test(n)) return icon('html', 'ic-md');
+  if (JSON_RE.test(n)) return icon('json', 'ic-json');
   return icon('file', 'ic-file');
 }
 function renderTree() {
@@ -1153,6 +1173,7 @@ async function renderPreview() {
     pv.replaceChildren(w);
     return;
   }
+  if (JSON_RE.test(t.name)) { renderJson(pv, t); return; }
   if (!HTML_RE.test(t.name)) {
     pv.className = '';
     pv.replaceChildren(el('pre', 'plain', t.ta.value));
@@ -1167,6 +1188,149 @@ async function renderPreview() {
   pv.scrollTop = top;
   await loadLocalMedia(shadow, built.notes);
   if (token === state.renderToken) showNotes(built.notes);
+}
+
+/* ---------- JSON ---------- */
+/*
+ * JSON.parse は大きな整数を丸めてしまう(例: 12345678901234567890)ので、自前で読む。
+ * 数値と文字列は元の書き方のまま持ち、整形しても値が変わらないようにする。
+ * ノードは { t: 'object'|'array'|'string'|'number'|'bool'|'null', raw, items, pos }。オブジェクトの items は [{ key, value, pos }]
+ */
+class JsonError extends Error { constructor(msg, pos) { super(msg); this.pos = pos; } }
+function parseJson(src) {
+  let i = src.charCodeAt(0) === 0xFEFF ? 1 : 0, depth = 0;
+  const ws = () => { while (i < src.length && (src[i] === ' ' || src[i] === '\t' || src[i] === '\n' || src[i] === '\r')) i++; };
+  const fail = (msg, at = i) => { throw new JsonError(msg, at); };
+  const str = () => {
+    const at = i; i++;
+    while (i < src.length && src[i] !== '"') {
+      const c = src.charCodeAt(i);
+      if (c < 0x20) fail('文字列の中に改行や制御文字があります(\\n などで書いてください)');
+      if (src[i] === '\\') {
+        const e = src[i + 1];
+        if (e === 'u') { if (!/^[0-9a-fA-F]{4}$/.test(src.slice(i + 2, i + 6))) fail('\\u の後ろは16進数4桁にしてください'); i += 6; continue; }
+        if (!'"\\/bfnrt'.includes(e) || e === undefined) fail('使えないエスケープです');
+        i += 2; continue;
+      }
+      i++;
+    }
+    if (i >= src.length) fail('文字列が " で閉じられていません', at);
+    i++;
+    return src.slice(at, i);
+  };
+  const NUM = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+  const value = () => {
+    ws();
+    const at = i, c = src[i];
+    if (c === '{' || c === '[') {
+      if (++depth > 1000) fail('入れ子が深すぎます');
+      const obj = c === '{', node = { t: obj ? 'object' : 'array', items: [], pos: at };
+      i++; ws();
+      if (src[i] === (obj ? '}' : ']')) { i++; depth--; return node; }
+      for (;;) {
+        ws();
+        if (obj) {
+          if (src[i] !== '"') fail(src[i] === '}' ? '最後の項目の後ろに , があります' : 'キーは " で囲んだ文字列にしてください');
+          const kp = i, key = str(); ws();
+          if (src[i] !== ':') fail('キーの後ろに : がありません');
+          i++;
+          node.items.push({ key, value: value(), pos: kp });
+        } else {
+          if (src[i] === ']') fail('最後の要素の後ろに , があります');
+          node.items.push(value());
+        }
+        ws();
+        if (src[i] === ',') { i++; continue; }
+        if (src[i] === (obj ? '}' : ']')) { i++; depth--; return node; }
+        fail(i >= src.length ? `${obj ? '}' : ']'} で閉じられていません` : `, か ${obj ? '}' : ']'} が必要です`);
+      }
+    }
+    if (c === '"') return { t: 'string', raw: str(), pos: at };
+    NUM.lastIndex = i;
+    const m = NUM.exec(src);
+    if (m && m[0] && (c === '-' || (c >= '0' && c <= '9'))) { i += m[0].length; return { t: 'number', raw: m[0], pos: at }; }
+    for (const w of ['true', 'false', 'null']) if (src.startsWith(w, i)) { i += w.length; return { t: w === 'null' ? 'null' : 'bool', raw: w, pos: at }; }
+    fail(i >= src.length ? '値がありません' : `ここに値が必要です(「${src[i]}」は使えません)`);
+    return null;
+  };
+  const root = value();
+  ws();
+  if (i < src.length) fail('JSON の終わりの後ろに、余分な文字があります');
+  return root;
+}
+/** 行と桁(0 始まり)に直す */
+function lineCol(src, pos) { const before = src.slice(0, pos), line = before.split('\n').length - 1; return { line, col: pos - before.lastIndexOf('\n') - 1 }; }
+/** 元の数値や文字列の書き方を変えずに整形する。indent が空なら1行に詰める */
+function formatJson(src, indent = INDENT) {
+  const root = parseJson(src), nl = indent ? '\n' : '', sp = indent ? ' ' : '';
+  const out = (n, level) => {
+    if (n.t !== 'object' && n.t !== 'array') return n.raw;
+    const [o, c] = n.t === 'object' ? ['{', '}'] : ['[', ']'];
+    if (!n.items.length) return o + c;
+    const pad = indent.repeat(level + 1);
+    const parts = n.items.map((it) => pad + (n.t === 'object' ? `${it.key}:${sp}${out(it.value, level + 1)}` : out(it, level + 1)));
+    return `${o}${nl}${parts.join(`,${nl}`)}${nl}${indent.repeat(level)}${c}`;
+  };
+  return out(root, 0) + (indent ? '\n' : '');
+}
+const jsonText = (raw) => { try { return JSON.parse(raw); } catch { return raw; } }; // 文字列の表示用(エスケープを戻す)
+const JSON_PAGE = 200;
+/** JSON のプレビュー。開いた階層だけを描くので、大きなファイルでも重くならない */
+function renderJson(pv, t) {
+  const src = t.ta.value, keepTop = pv.className === 'json' ? pv.scrollTop : 0;
+  pv.className = 'json';
+  let root;
+  try { root = parseJson(src); } catch (e) {
+    const { line, col } = lineCol(src, e.pos || 0);
+    const box = el('div', 'json-err');
+    box.append(el('b', '', 'JSON として読めません'), el('div', '', `${line + 1} 行目 ${col + 1} 文字目: ${e.message}`));
+    const go = el('button', 'btn', 'その位置へ移動'); go.onclick = () => jumpTo(t, line, col, 1);
+    box.append(go);
+    pv.replaceChildren(box);
+    return;
+  }
+  const open = t.jsonOpen || (t.jsonOpen = new Set(['']));
+  const kind = (n) => (n.t === 'object' ? `オブジェクト(${n.items.length} 項目)` : n.t === 'array' ? `配列(${n.items.length} 件)` : '値');
+  const bar = el('div', 'jv-bar');
+  const size = new Blob([src]).size;
+  bar.append(el('span', 'jv-info', `${kind(root)}・${size >= 1024 ? `${(size / 1024).toFixed(1)} KB` : `${size} バイト`}`));
+  const all = el('button', 'btn sm', 'すべて開く'), none = el('button', 'btn sm', 'すべて閉じる');
+  bar.append(all, none);
+  const tree = el('div', 'jv');
+  const leaf = (n) => el('span', `jv-${n.t}`, n.t === 'string' ? JSON.stringify(jsonText(n.raw)) : n.raw);
+  const row = (label, n, path, depth) => {
+    const r = el('div', 'jv-row'); r.style.paddingLeft = `${depth * 16 + 6}px`; r.title = 'クリックでエディタのこの位置へ移動';
+    const box = (n.t === 'object' || n.t === 'array') && n.items.length > 0, isOpen = box && open.has(path); // 空の {} と [] は開かない
+    r.append(el('span', 'jv-tw', box ? (isOpen ? '▼' : '▶') : ''));
+    if (label != null) r.append(el('span', 'jv-key', label), el('span', 'jv-colon', ': '));
+    if (box) r.append(el('span', 'jv-sum', n.t === 'object' ? (isOpen ? '{' : `{ ${n.items.length} 項目 }`) : (isOpen ? '[' : `[ ${n.items.length} 件 ]`)));
+    else if (n.t === 'object' || n.t === 'array') r.append(el('span', 'jv-sum', n.t === 'object' ? '{}' : '[]'));
+    else r.append(leaf(n));
+    r.onclick = (e) => {
+      if (box && e.target.classList.contains('jv-tw')) { if (isOpen) open.delete(path); else open.add(path); draw(); return; }
+      const { line, col } = lineCol(src, n.pos); jumpTo(t, line, col, n.raw ? n.raw.length : 1);
+    };
+    tree.append(r);
+    if (!isOpen) return;
+    const shown = t.jsonMore && t.jsonMore[path] || JSON_PAGE;
+    n.items.slice(0, shown).forEach((it, k) => {
+      if (n.t === 'object') row(jsonText(it.key), it.value, `${path}/${k}`, depth + 1); else row(String(k), it, `${path}/${k}`, depth + 1);
+    });
+    if (n.items.length > shown) { // 多すぎる要素は少しずつ出す
+      const more = el('button', 'btn sm jv-more', `さらに表示(残り ${n.items.length - shown} 件)`); more.style.marginLeft = `${(depth + 1) * 16 + 22}px`;
+      more.onclick = () => { (t.jsonMore = t.jsonMore || {})[path] = shown + JSON_PAGE; draw(); };
+      tree.append(more);
+    }
+    const end = el('div', 'jv-row jv-end'); end.style.paddingLeft = `${depth * 16 + 22}px`; end.textContent = n.t === 'object' ? '}' : ']';
+    tree.append(end);
+  };
+  const draw = () => { const top = pv.scrollTop; tree.replaceChildren(); row(null, root, '', 0); pv.scrollTop = top; };
+  const walk = (n, path, fn) => { if (n.t !== 'object' && n.t !== 'array') return; fn(path); n.items.forEach((it, k) => walk(n.t === 'object' ? it.value : it, `${path}/${k}`, fn)); };
+  all.onclick = () => { let c = 0; walk(root, '', (p) => { if (c++ < 5000) open.add(p); }); draw(); };
+  none.onclick = () => { open.clear(); open.add(''); draw(); };
+  pv.replaceChildren(bar, tree);
+  draw();
+  pv.scrollTop = keepTop; // 入力のたびに描き直しても、読んでいた位置を保つ
 }
 
 /* ---------- PDF 出力 ---------- */
@@ -1508,8 +1672,19 @@ const commands = {
     }),
   },
   formatHtml: {
-    label: 'HTML整形', icon: 'align', key: { alt: 1, code: 'KeyF' },
-    run: onEditor((ta) => {
+    label: '整形(HTML / JSON)', icon: 'align', key: { alt: 1, code: 'KeyF' },
+    run: onEditor((ta, t) => {
+      if (JSON_RE.test(t.name)) { // JSON は、数値や文字列の書き方を変えずに字下げをそろえる
+        let next;
+        try { next = formatJson(ta.value); } catch (e) {
+          const { line, col } = lineCol(ta.value, e.pos || 0);
+          toast(`JSON として読めないため整形できません(${line + 1} 行目 ${col + 1} 文字目: ${e.message})`, true);
+          jumpTo(t, line, col, 1);
+          return;
+        }
+        if (replaceAllText(ta, next)) toast('JSON を整形しました'); else toast('整形の必要はありません');
+        return;
+      }
       if (replaceAllText(ta, formatHtml(ta.value))) toast('HTML を整形しました'); else toast('整形の必要はありません');
     }),
   },
