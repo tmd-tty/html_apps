@@ -184,6 +184,86 @@ await open('bom.csv');
 ok('BOM UTF-8, semicolon and LF detected', (await T(() => [__c.S.enc, __c.S.delim, __c.S.eol].join('|'))) === 'utf-8-bom|;|\n' && (await rowsOf())[0][1] === 'x;y');
 ok('format selects follow the file', (await page.$eval('#delimSel', (e) => e.value)) === ';' && (await page.$eval('#encSel', (e) => e.value)) === 'utf-8-bom');
 
+// ---- 列の一覧 ----
+await writeFile('cols.csv', 'a,b,c,d,e,f\r\n1,2,3,4,5,6\r\n');
+await open('cols.csv');
+const order = async () => (await names()).join('');
+const items = () => page.$$eval('#cpList .cl', (e) => e.map((x) => x.textContent));
+const item = (n) => `#cpList .cl:has(.nm:text-is("${n}"))`;
+await page.click('#colsBtn');
+await page.waitForSelector('#colPanel:not([hidden])');
+ok('column list shows number and name', JSON.stringify(await items()) === '["1a","2b","3c","4d","5e","6f"]', JSON.stringify(await items()));
+ok('grid narrows beside the panel', (await page.$eval('#grid', (e) => e.getBoundingClientRect().right)) <= 1200 - 320 + 1);
+await page.click(item('c'));
+ok('clicking a column selects it in the grid too', (await T(() => __c.S.sel.c)) === 2 && !!(await page.$(`${item('c')}.picked`)));
+await page.click('[data-mv="up"]');
+ok('move up button', (await order()) === 'acbdef');
+ok('list shows the original number', JSON.stringify((await items())[1]) === '"2c元 3"', JSON.stringify(await items()));
+ok('grid data follows', JSON.stringify((await rowsOf())[0]) === '["1","3","2","4","5","6"]');
+await page.click(item('d'));
+await page.click(item('f'), { modifiers: ['Shift'] });
+ok('Shift+click picks a range', (await page.$$('#cpList .cl.picked')).length === 3);
+await page.click('[data-mv="top"]');
+ok('move several to the top at once', (await order()) === 'defacb');
+await page.click(item('a'));
+await page.click(item('b'), { modifiers: [MOD] });
+await page.click('[data-mv="bottom"]');
+ok(`${MOD}+click adds, move to the bottom keeps their order`, (await order()) === 'defcab', await order());
+await page.click(item('c'));
+await page.fill('#cpTo', '1');
+await page.press('#cpTo', 'Enter');
+ok('move to a numbered position', (await order()) === 'cdefab');
+await page.click(item('f'));
+await page.keyboard.press('Alt+ArrowUp'); await page.keyboard.press('Alt+ArrowUp');
+ok('Alt+↑ in the list', (await order()) === 'cfdeab');
+await page.keyboard.press('Alt+End');
+ok('Alt+End in the list', (await order()) === 'cdeabf');
+await page.keyboard.press('ArrowUp'); await page.keyboard.press('Shift+ArrowUp');
+await page.keyboard.press('Alt+Home');
+ok('arrow keys pick, Shift extends', (await order()) === 'abcdef', await order());
+// ドラッグ: e を c の前へ
+let ib = await (await page.$(item('e'))).boundingBox(), tb = await (await page.$(item('c'))).boundingBox();
+await page.mouse.move(ib.x + 40, ib.y + 14); await page.mouse.down();
+await page.mouse.move(ib.x + 40, ib.y + 4, { steps: 3 });
+await page.mouse.move(tb.x + 40, tb.y + 6, { steps: 6 });
+ok('drop marker in the list', !!(await page.$('#cpList .cl-mark')));
+await page.mouse.up();
+ok('drag in the list', (await order()) === 'abecdf', await order());
+// 複数をドラッグ: a と b を末尾へ
+await page.click(item('a')); await page.click(item('b'), { modifiers: ['Shift'] });
+ib = await (await page.$(item('a'))).boundingBox(); tb = await (await page.$(item('f'))).boundingBox();
+await page.mouse.move(ib.x + 40, ib.y + 14); await page.mouse.down();
+await page.mouse.move(ib.x + 40, ib.y + 24, { steps: 3 });
+await page.mouse.move(tb.x + 40, tb.y + tb.height - 3, { steps: 8 });
+await page.mouse.up();
+ok('drag several at once', (await order()) === 'ecdfab', await order());
+await key('Mod+z');
+ok('one undo per move', (await order()) === 'abecdf');
+await page.fill('#cpFilter', 'D');
+ok('filter by name keeps the real numbers', JSON.stringify(await items()) === '["5d元 4"]', JSON.stringify(await items()));
+await page.fill('#cpFilter', '');
+await page.click('#cpReset');
+ok('back to the original order', (await order()) === 'abcdef');
+await page.dblclick(item('b'));
+await page.waitForSelector('#dlg[open] input');
+await page.fill('#dlg input', 'bee'); await page.keyboard.press('Enter');
+ok('double-click renames', (await order()) === 'abeecdef' && !!(await page.$(item('bee'))));
+await page.click(`.h[data-h="3"]`, { button: 'right' });
+await page.click('#ctx button:has-text("右に列を挿入")');
+ok('list follows inserted columns', (await items()).length === 7 && (await items())[4].startsWith('5列7'));
+await page.click(`.h[data-h="4"]`, { button: 'right' });
+await page.click('#ctx button:has-text("列を削除")');
+ok('list follows deleted columns', (await items()).length === 6);
+await page.screenshot({ path: `${OUT}/columns.png` });
+await page.click('#cpList'); await page.keyboard.press('Escape');
+ok('Esc closes the list', await page.$eval('#colPanel', (e) => e.hidden));
+await page.click(`.h[data-h="5"]`, { button: 'right' });
+await page.click('#ctx button:has-text("列の一覧で並べ替え")');
+ok('header menu opens the list with that column picked', !(await page.$eval('#colPanel', (e) => e.hidden)) && JSON.stringify(await page.$$eval('#cpList .cl.picked .nm', (e) => e.map((x) => x.textContent))) === '["f"]');
+await saveBy(() => key('Mod+s'));
+ok('saved in the listed order', (await readText('cols.csv')) === 'a,bee,c,d,e,f\r\n1,2,3,4,5,6\r\n', JSON.stringify(await readText('cols.csv')));
+await page.click('#cpClose');
+
 // ---- 大きなファイル ----
 const N = 400000; // 高さがブラウザの上限を超え、スクロールを縮めて使う大きさ
 await T(async (n) => {

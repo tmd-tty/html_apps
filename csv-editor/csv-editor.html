@@ -60,6 +60,30 @@ header{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:7px 10px;b
 #empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--muted);text-align:center;padding:24px}
 #empty h1{margin:0;font-size:22px;color:var(--text)}
 #empty p{margin:0;max-width:520px}
+/* 列の一覧(右側のパネル) */
+#main.cols-open #grid{right:320px}
+#colPanel{position:absolute;top:0;right:0;bottom:0;width:320px;display:flex;flex-direction:column;background:var(--panel);border-left:1px solid var(--line);z-index:9}
+#colPanel .cp-head{display:flex;align-items:center;gap:6px;padding:8px 10px 6px;font-weight:700}
+#colPanel .cp-head span{flex:1}
+#colPanel .cp-tools{display:flex;flex-wrap:wrap;gap:4px;padding:0 10px 6px}
+#colPanel .cp-tools .btn{height:26px;padding:0 8px;font-size:12px}
+#colPanel .cp-tools .btn.icon{width:28px;padding:0}
+#colPanel .cp-to{display:flex;align-items:center;gap:4px;padding:0 10px 6px;font-size:12px;color:var(--muted)}
+#colPanel input{height:26px;border:1px solid var(--line);border-radius:5px;background:var(--bg);padding:0 7px;outline:0;font-size:12px}
+#colPanel input:focus{border-color:var(--accent)}
+#cpTo{width:64px}
+#cpFilter{margin:0 10px 6px}
+#cpList{position:relative;flex:1;overflow:auto;border-top:1px solid var(--line);outline:0;user-select:none;padding:2px 0}
+.cl{display:flex;align-items:center;gap:8px;height:28px;padding:0 10px 0 6px;cursor:grab;border-bottom:1px solid var(--grid)}
+.cl:hover{background:var(--hover)}
+.cl.picked{background:var(--accent-soft)}
+.cl.cur{box-shadow:inset 3px 0 0 var(--accent)}
+.cl .no{flex:none;width:44px;text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.cl .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cl .org{flex:none;font-size:11px;color:var(--muted)}
+.cl.drag{opacity:.4}
+.cl-mark{position:absolute;left:0;right:0;height:3px;background:var(--accent);pointer-events:none}
+#cpHint{padding:6px 10px;font-size:11px;color:var(--muted);border-top:1px solid var(--line)}
 #main.dragover #empty,#main.dragover #grid{box-shadow:inset 0 0 0 3px var(--accent)}
 footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:4px 12px;background:var(--panel);border-top:1px solid var(--line);color:var(--muted);font-size:12px;min-height:32px}
 footer b{color:var(--text);font-weight:600}
@@ -107,6 +131,7 @@ kbd{font:12px ui-monospace,Consolas,Menlo,monospace;background:var(--panel2);bor
   <i class="sep"></i>
   <button class="btn" id="addRowBtn" title="選んでいる行の下に行を追加します" disabled>行を追加</button>
   <button class="btn" id="addColBtn" title="選んでいる列の右に列を追加します" disabled>列を追加</button>
+  <button class="btn" id="colsBtn" title="列の番号と名前を一覧にして、順番を入れ替えます" disabled>列の一覧</button>
   <i class="sep"></i>
   <input id="find" type="search" placeholder="検索(Enter で次へ)" spellcheck="false" disabled>
   <span class="grow"></span>
@@ -117,6 +142,20 @@ kbd{font:12px ui-monospace,Consolas,Menlo,monospace;background:var(--panel2);bor
   <div id="empty"><h1>CSV Editor</h1><p>「開く」か、CSV ファイルをここへドラッグすると読み込みます。大きなファイルも開けます。データはこの PC の中だけで扱い、外部へは送信しません。</p></div>
   <div id="grid" tabindex="0" hidden><div id="layer"></div><div id="sizer"></div></div>
   <textarea id="editor" hidden spellcheck="false"></textarea>
+  <aside id="colPanel" hidden aria-label="列の一覧">
+    <div class="cp-head"><span>列の一覧</span><button class="btn icon" id="cpClose" title="閉じる" aria-label="閉じる">×</button></div>
+    <div class="cp-tools">
+      <button class="btn icon" data-mv="top" title="先頭へ(Alt+Home)" aria-label="先頭へ">⤒</button>
+      <button class="btn icon" data-mv="up" title="1つ上へ(Alt+↑)" aria-label="1つ上へ">↑</button>
+      <button class="btn icon" data-mv="down" title="1つ下へ(Alt+↓)" aria-label="1つ下へ">↓</button>
+      <button class="btn icon" data-mv="bottom" title="末尾へ(Alt+End)" aria-label="末尾へ">⤓</button>
+      <button class="btn" id="cpReset" title="読み込んだときの列の順に戻します">元の順に戻す</button>
+    </div>
+    <div class="cp-to">選んだ列を <input id="cpTo" type="number" min="1" step="1"> 番目へ <button class="btn" id="cpToBtn" style="height:26px;padding:0 8px;font-size:12px">移動</button></div>
+    <input id="cpFilter" type="search" placeholder="列名で絞り込み" spellcheck="false">
+    <div id="cpList" tabindex="0" role="listbox" aria-multiselectable="true"></div>
+    <div id="cpHint">ドラッグで並べ替え。Shift / Ctrl で複数選べます</div>
+  </aside>
 </div>
 <footer>
   <span id="fileName">ファイルを開いていません</span><span id="dirty" hidden>● 未保存</span>
@@ -347,8 +386,10 @@ async function load(file, handle, enc, delim) {
     S.cols = Array.from({ length: w }, (_, i) => ({ name: names[i] != null ? names[i] : `列${i + 1}`, w: 0 }));
     S.order = S.cols.map((_, i) => i);
     autoWidths();
+    CP.picked = new Set(); CP.anchor = null;
     $('#grid').scrollTop = 0; $('#grid').scrollLeft = 0;
     show();
+    if (store.get('cols') === '1' && !cpOpen()) toggleCols(true, false); // 前回開いていたら開く
     const sec = ((performance.now() - t0) / 1000).toFixed(1);
     toast(`${file.name} を読み込みました(${S.rows.length.toLocaleString()} 行 × ${w} 列、${sec} 秒)`);
     if (r.unclosed) toast('最後の " が閉じられていません。ファイルの終わりまでを1つの値として読みました', true);
@@ -418,7 +459,7 @@ new ResizeObserver(renderSoon).observe(grid);
 function show() {
   const has = !!S.file;
   $('#empty').hidden = has; grid.hidden = !has;
-  for (const id of ['#saveAsBtn', '#addRowBtn', '#addColBtn', '#find']) $(id).disabled = !has;
+  for (const id of ['#saveAsBtn', '#addRowBtn', '#addColBtn', '#colsBtn', '#find']) $(id).disabled = !has;
   $('#saveBtn').disabled = !has;
   render(); status();
 }
@@ -430,6 +471,7 @@ function status() {
   $('#headerChk').checked = S.header; $('#delimSel').value = S.delim; $('#encSel').value = S.enc; $('#eolSel').value = S.eol;
   $('#undoBtn').disabled = !S.past.length; $('#redoBtn').disabled = !S.future.length;
   document.title = `${isDirty() ? '● ' : ''}${S.name || 'CSV Editor'} - CSV Editor`;
+  renderCols();
 }
 /** 選んだセルが見えるようにスクロールする */
 function reveal(r, c) {
@@ -632,6 +674,7 @@ function columnMenu(c) {
     { label: '右へ移動', key: `${MOD}+Shift+→`, disabled: c === last, run: () => moveColumn(c, c + 1) },
     { label: '先頭へ移動', disabled: c === 0, run: () => moveColumn(c, 0) },
     { label: '末尾へ移動', disabled: c === last, run: () => moveColumn(c, last) },
+    { label: '列の一覧で並べ替え', run: () => { CP.picked = new Set([S.order[c]]); CP.anchor = S.order[c]; toggleCols(true); } },
     '-',
     { label: '左に列を挿入', run: () => insertColumn(c) },
     { label: '右に列を挿入', run: () => insertColumn(c + 1) },
@@ -803,6 +846,141 @@ $('#delimSel').onchange = () => changeFormat('delim', $('#delimSel').value, '区
 $('#encSel').onchange = () => changeFormat('enc', $('#encSel').value, '文字コード');
 $('#eolSel').onchange = () => { const old = S.eol, v = $('#eolSel').value; apply({ redo: () => { S.eol = v; }, undo: () => { S.eol = old; } }); };
 
+/* ---------- 列の一覧 ----------
+   いまの列の番号と名前を並べ、ドラッグやボタンで順番を入れ替える。選んだ列(picked)は元の列番号で覚える */
+const CP = { picked: new Set(), anchor: null };
+const cpList = $('#cpList');
+const cpOpen = () => !$('#colPanel').hidden;
+/** 列の並び全体を置き換える(1回の操作として元に戻せる) */
+function setOrder(next) {
+  const prev = S.order.slice(), cur = S.order[S.sel.c];
+  if (prev.join() === next.join()) return false;
+  const set = (o) => { S.order = o.slice(); S.sel.c = Math.max(0, S.order.indexOf(cur)); S.colSel = null; };
+  apply({ redo: () => set(next), undo: () => set(prev) });
+  return true;
+}
+/** 選んだ列を、残りの列の並びの at 番目(0 始まり)にまとめて入れる */
+function placePicked(at) {
+  const picked = S.order.filter((p) => CP.picked.has(p)), rest = S.order.filter((p) => !CP.picked.has(p));
+  at = Math.max(0, Math.min(rest.length, at));
+  return setOrder([...rest.slice(0, at), ...picked, ...rest.slice(at)]);
+}
+function movePicked(how) {
+  if (!CP.picked.size) { toast('移す列を選んでください', true); return; }
+  const o = S.order.slice();
+  if (how === 'top') placePicked(0);
+  else if (how === 'bottom') placePicked(o.length);
+  else if (how === 'up') { for (let i = 1; i < o.length; i++) if (CP.picked.has(o[i]) && !CP.picked.has(o[i - 1])) [o[i - 1], o[i]] = [o[i], o[i - 1]]; setOrder(o); }
+  else if (how === 'down') { for (let i = o.length - 2; i >= 0; i--) if (CP.picked.has(o[i]) && !CP.picked.has(o[i + 1])) [o[i + 1], o[i]] = [o[i], o[i + 1]]; setOrder(o); }
+  revealPicked();
+}
+function revealPicked() {
+  const first = S.order.findIndex((p) => CP.picked.has(p));
+  if (first < 0) return;
+  const item = cpList.querySelector(`[data-p="${S.order[first]}"]`);
+  if (item) item.scrollIntoView({ block: 'nearest' });
+}
+function renderCols() {
+  if (!cpOpen()) return;
+  for (const p of [...CP.picked]) if (!S.order.includes(p)) CP.picked.delete(p); // 削除された列は外す
+  const q = $('#cpFilter').value.trim().toLowerCase(), cur = S.order[S.sel.c], top = cpList.scrollTop;
+  let h = '';
+  S.order.forEach((p, i) => {
+    const name = S.cols[p].name;
+    if (q && !name.toLowerCase().includes(q)) return;
+    h += `<div class="cl${CP.picked.has(p) ? ' picked' : ''}${p === cur ? ' cur' : ''}" data-p="${p}" data-i="${i}" role="option" aria-selected="${CP.picked.has(p)}"><span class="no">${i + 1}</span><span class="nm" title="${esc(name)}">${esc(name.replace(/\r\n|\r|\n/g, ' ↵ ')) || '(名前なし)'}</span>${p !== i ? `<span class="org" title="読み込んだときの列番号">元 ${p + 1}</span>` : ''}</div>`;
+  });
+  cpList.innerHTML = h || '<div style="padding:10px;color:var(--muted)">該当する列はありません</div>';
+  cpList.scrollTop = top;
+  $('#cpTo').max = nCols();
+}
+function toggleCols(open = !cpOpen(), focus = true) {
+  $('#colPanel').hidden = !open; $('#main').classList.toggle('cols-open', open); $('#colsBtn').classList.toggle('primary', open);
+  store.set('cols', open ? '1' : '0');
+  if (open) { if (!CP.picked.size && nCols()) { CP.picked = new Set([S.order[S.sel.c]]); CP.anchor = S.order[S.sel.c]; } renderCols(); revealPicked(); if (focus) cpList.focus(); }
+  renderSoon();
+}
+/** 一覧のクリックで列を選ぶ。Shift で範囲、Ctrl(⌘)で追加と解除 */
+function pickCol(p, e) {
+  const mod = isMac ? e.metaKey : e.ctrlKey;
+  if (e.shiftKey && CP.anchor != null && S.order.includes(CP.anchor)) {
+    const a = S.order.indexOf(CP.anchor), b = S.order.indexOf(p);
+    CP.picked = new Set(S.order.slice(Math.min(a, b), Math.max(a, b) + 1));
+  } else if (mod) { if (CP.picked.has(p)) CP.picked.delete(p); else CP.picked.add(p); CP.anchor = p; }
+  else { CP.picked = new Set([p]); CP.anchor = p; }
+  const c = S.order.indexOf(p); // 表でもその列へ移る
+  S.sel.c = c; reveal(S.sel.r, c); render(); status();
+}
+cpList.addEventListener('pointerdown', (e) => {
+  const item = e.target.closest('.cl');
+  if (!item || e.button !== 0) return;
+  e.preventDefault(); cpList.focus();
+  const p = +item.dataset.p, y0 = e.clientY;
+  // 一覧は選ぶたびに描き直すので、ダブルクリックは自分で判定する。ダブルクリックで列名を変える
+  if (CP.last && CP.last.p === p && e.timeStamp - CP.last.t < 400 && !e.shiftKey && !e.ctrlKey && !e.metaKey) { CP.last = null; askRename(S.order.indexOf(p)); return; }
+  CP.last = { p, t: e.timeStamp };
+  if (!CP.picked.has(p) || e.shiftKey || e.ctrlKey || e.metaKey) pickCol(p, e);
+  else { const c = S.order.indexOf(p); S.sel.c = c; reveal(S.sel.r, c); render(); status(); }
+  let mark = null, slot = null;
+  const slotAt = (clientY) => { // カーソルの位置に近い、列と列の間
+    const items = [...cpList.querySelectorAll('.cl')];
+    for (const it of items) { const r = it.getBoundingClientRect(); if (clientY < r.top + r.height / 2) return { i: +it.dataset.i, y: it.offsetTop }; }
+    const last = items[items.length - 1];
+    return { i: last ? +last.dataset.i + 1 : 0, y: last ? last.offsetTop + last.offsetHeight : 0 };
+  };
+  const move = (ev) => {
+    if (!mark && Math.abs(ev.clientY - y0) < 5) return;
+    if (!mark) { mark = el('div', 'cl-mark'); for (const x of cpList.querySelectorAll('.cl.picked')) x.classList.add('drag'); }
+    slot = slotAt(ev.clientY);
+    mark.style.top = `${slot.y - 1}px`; cpList.append(mark);
+    const r = cpList.getBoundingClientRect(); // 端に近づいたらスクロールする
+    if (ev.clientY < r.top + 24) cpList.scrollTop -= 14; else if (ev.clientY > r.bottom - 24) cpList.scrollTop += 14;
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
+    if (!mark) return;
+    mark.remove();
+    const before = S.order.slice(0, slot.i).filter((x) => CP.picked.has(x)).length; // 落とした位置より前にある、選んだ列の数
+    if (!placePicked(slot.i - before)) renderCols();
+  };
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
+});
+cpList.addEventListener('keydown', (e) => {
+  const mod = isMac ? e.metaKey : e.ctrlKey;
+  if (e.altKey) {
+    const how = { ArrowUp: 'up', ArrowDown: 'down', Home: 'top', End: 'bottom' }[e.key];
+    if (how) { e.preventDefault(); movePicked(how); }
+    return;
+  }
+  if (mod && e.code === 'KeyA') { e.preventDefault(); CP.picked = new Set(S.order); renderCols(); return; }
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { // 選ぶ列を変える(Shift で広げる)
+    e.preventDefault();
+    const shown = [...cpList.querySelectorAll('.cl')].map((x) => +x.dataset.p);
+    if (!shown.length) return;
+    const k = shown.indexOf(S.order[S.sel.c]), next = shown[Math.max(0, Math.min(shown.length - 1, (k < 0 ? 0 : k) + (e.key === 'ArrowUp' ? -1 : 1)))];
+    const anchor = CP.anchor;
+    pickCol(next, { shiftKey: e.shiftKey, ctrlKey: false, metaKey: false });
+    if (!e.shiftKey) CP.anchor = next; else CP.anchor = anchor;
+    revealPicked(); cpList.querySelector(`[data-p="${next}"]`)?.scrollIntoView({ block: 'nearest' });
+    return;
+  }
+  if (e.key === 'Escape') { e.preventDefault(); toggleCols(false); grid.focus(); }
+});
+for (const b of document.querySelectorAll('[data-mv]')) b.onclick = () => movePicked(b.dataset.mv);
+const moveTo = () => {
+  const n = parseInt($('#cpTo').value, 10);
+  if (!CP.picked.size) { toast('移す列を選んでください', true); return; }
+  if (!(n >= 1)) { toast('移す先の番号を入れてください', true); return; }
+  placePicked(Math.min(n, nCols()) - 1); revealPicked();
+};
+$('#cpToBtn').onclick = moveTo;
+$('#cpTo').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); moveTo(); } });
+$('#cpReset').onclick = () => { if (!setOrder(S.order.slice().sort((a, b) => a - b))) toast('すでに元の順です'); };
+$('#cpFilter').addEventListener('input', renderCols);
+$('#cpClose').onclick = () => { toggleCols(false); grid.focus(); };
+$('#colsBtn').onclick = () => toggleCols();
+$('#cpHint').textContent = `ドラッグで並べ替え。Shift / ${MOD} で複数選べます。Alt+↑↓ でも移せます`;
+
 /* ---------- ボタンと起動 ---------- */
 $('#openBtn').onclick = openFile;
 $('#saveBtn').onclick = save;
@@ -814,7 +992,7 @@ $('#addColBtn').onclick = () => insertColumn(nCols() ? S.sel.c + 1 : 0);
 $('#fileInput').onchange = async (e) => { const f = e.target.files[0]; if (f) await load(f, null); };
 $('#helpBtn').onclick = () => {
   const t = el('table', 'keys');
-  for (const [a, b] of [['開く / 上書き保存 / 名前を付けて保存', `${MOD}+O / ${MOD}+S / ${MOD}+Shift+S`], ['セルの編集', 'ダブルクリック / Enter / F2 / 文字を打つ'], ['編集の確定 / 取り消し', 'Enter・Tab / Esc'], ['セル内の改行', 'Alt+Enter / Shift+Enter'], ['移動', '矢印キー / Tab / PageUp・PageDown'], ['端へ移動', `${MOD}+矢印キー / Home・End`], ['列の並べ替え', `見出しをドラッグ / ${MOD}+Shift+←→`], ['列の幅', '見出しの右端をドラッグ'], ['行・列の追加と削除', '右クリック'], ['値を消す', 'Delete'], ['コピー / 切り取り / 貼り付け', `${MOD}+C / ${MOD}+X / ${MOD}+V`], ['検索', `${MOD}+F(Enter で次、Shift+Enter で前)`], ['元に戻す / やり直す', `${MOD}+Z / ${MOD}+Shift+Z`]]) {
+  for (const [a, b] of [['開く / 上書き保存 / 名前を付けて保存', `${MOD}+O / ${MOD}+S / ${MOD}+Shift+S`], ['セルの編集', 'ダブルクリック / Enter / F2 / 文字を打つ'], ['編集の確定 / 取り消し', 'Enter・Tab / Esc'], ['セル内の改行', 'Alt+Enter / Shift+Enter'], ['移動', '矢印キー / Tab / PageUp・PageDown'], ['端へ移動', `${MOD}+矢印キー / Home・End`], ['列の並べ替え', `見出しをドラッグ / ${MOD}+Shift+←→ / 「列の一覧」`], ['列の一覧で並べ替え', 'ドラッグ / Alt+↑↓ / Alt+Home・End'], ['列の幅', '見出しの右端をドラッグ'], ['行・列の追加と削除', '右クリック'], ['値を消す', 'Delete'], ['コピー / 切り取り / 貼り付け', `${MOD}+C / ${MOD}+X / ${MOD}+V`], ['検索', `${MOD}+F(Enter で次、Shift+Enter で前)`], ['元に戻す / やり直す', `${MOD}+Z / ${MOD}+Shift+Z`]]) {
     const tr = el('tr'); tr.append(el('td', '', a)); const td = el('td'); td.append(el('kbd', '', b)); tr.append(td); t.append(tr);
   }
   dialog('操作の一覧', t, [{ label: '閉じる', value: null, primary: true }]);

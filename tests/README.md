@@ -49,7 +49,7 @@ node markdown-outline.test.mjs  # 1つだけ実行して詳細を見る
 | `markdown-folding.test.mjs` | Markdown Studio の見出しの折りたたみ |
 | `html-studio-json.test.mjs` | HTML Studio の JSON(読み取り、エラーの位置、整形で値が変わらないこと、ツリー表示、エディタの位置への移動) |
 | `html-studio-editor.test.mjs` | HTML Studio のインデント、折り返し、新規作成の名前 |
-| `csv-editor.test.mjs` | CSV Editor の読み取り(値の中の改行・`""`・区切り文字、塊の境目、CRLF / LF、Shift_JIS と UTF-8 の判定)、列の並べ替え(ドラッグ、メニュー、キー)、セルの編集と改行、行と列の追加・削除、見出しの切り替え、元に戻す、検索、保存(囲み、文字コード、改行、Shift_JIS で表せない文字)、20万行のファイル、通信がないこと |
+| `csv-editor.test.mjs` | CSV Editor の読み取り(値の中の改行・`""`・区切り文字、塊の境目、CRLF / LF、Shift_JIS と UTF-8 の判定)、列の並べ替え(ドラッグ、メニュー、キー、列の一覧での複数選択・ドラッグ・番号指定・元の順に戻す)、セルの編集と改行、行と列の追加・削除、見出しの切り替え、元に戻す、検索、保存(囲み、文字コード、改行、Shift_JIS で表せない文字)、20万行のファイル、通信がないこと |
 | `db-viewer.test.mjs` | DB Viewer の接続、テーブル一覧、テーブル名のコピー、列の定義、絞り込み(範囲と yyyymmdd の日付を含む)、並べ替え、ページ送り、件数、SQL の実行と SELECT 以外の拒否、SQL の履歴とフォルダ分けした保存、CSV 保存、トークンと宛先の確認、古い sqlplus への対応、通信先が自分のサーバーだけであること。sqlplus の代わりに `fixtures/mock-sqlplus.py` を使う。PowerShell(`pwsh`)がない環境では省略する |
 
 Markdown Studio、HTML Studio、PowerPoint 出力、Word 出力のテストは、CDN からライブラリを読み込むので、インターネット接続が必要です。
