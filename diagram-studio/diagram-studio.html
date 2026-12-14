@@ -342,7 +342,9 @@ const ICON_FILLS = {
   // 札の中の P・D・F を穴として抜く(P と D の内側は塗りに戻る)
   pdf: 'M2.5 12h12a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-12a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM3.2 13.5h2a1.4 1.4 0 0 1 0 2.8h-.9v1.2H3.2zM4.3 14.4v1h.9a.5.5 0 0 0 0-1zM6.9 13.5h1.2a2 2 0 0 1 0 4H6.9zM8 14.5v2h.1a1 1 0 0 0 0-2zM11.1 13.5h2.7v1h-1.6v.6h1.4v1h-1.4v1.4h-1.1z',
 };
-const FILLS = ['#ffffff', '#f4f5f7', '#e6f2f0', '#e3eefb', '#ece8fb', '#fde8ef', '#fdecdc', '#fff7d6', '#e5f4e3', 'none'];
+const FILLS = ['#ffffff', '#f4f5f7', '#e6f2f0', '#e3eefb', '#ece8fb', '#fde8ef', '#fdecdc', '#fff7d6', '#e5f4e3', '#1f1f1f', '#5b6170', '#e5484d', '#ffd43b', 'none'];
+/** 濃い塗り(黒、濃いグレー、赤)。文字が読めるように、文字の色を白にする */
+const DARK_FILLS = new Set(['#1f1f1f', '#5b6170', '#e5484d']);
 const STROKES = ['#4b5565', '#1f2430', '#3d7f79', '#2a70c8', '#6d3fc0', '#c4513a', '#b8741f', '#2e9e5b', '#9aa3b2', 'none'];
 const TEXTS = ['#1f2430', '#4b5565', '#3d7f79', '#2a70c8', '#6d3fc0', '#c4513a', '#b8741f', '#2e9e5b', '#ffffff'];
 /* 吹き出しのしっぽの向き */
@@ -1267,7 +1269,13 @@ function renderProps() {
     const s = nodes[0].style;
     const oneGroup = nodes.length > 1 && nodes[0].group && nodes.every((n) => n.group === nodes[0].group);
     out.push(el('h3', '', oneGroup ? `グループ(図形 ${nodes.length} 個)` : nodes.length > 1 ? `図形 ${nodes.length} 個` : SHAPES[nodes[0].type].label));
-    out.push(el('h3', '', '塗り'), swatches(FILLS, s.fill, (c) => apply(nodes, (n) => { n.style.fill = c; }), '塗り'));
+    out.push(el('h3', '', '塗り'), swatches(FILLS, s.fill, (c) => apply(nodes, (n) => {
+      // 濃い塗りにしたら文字を白に、濃い塗りから戻したら白い文字を元の色に戻す(ほかの色を選んでいるときは変えない)
+      const dark = DARK_FILLS.has(c), wasDark = DARK_FILLS.has(n.style.fill);
+      if (dark && !wasDark && n.style.color === DEFAULT_STYLE.color) n.style.color = '#ffffff';
+      else if (!dark && wasDark && n.style.color === '#ffffff') n.style.color = DEFAULT_STYLE.color;
+      n.style.fill = c;
+    }), '塗り'));
     out.push(el('h3', '', '線'), swatches(STROKES, s.stroke, (c) => apply(nodes, (n) => { n.style.stroke = c; }), '線'));
     out.push(el('h3', '', '文字の色'), swatches(TEXTS, s.color, (c) => apply(nodes, (n) => { n.style.color = c; }), '文字の色'));
     out.push(el('h3', '', '文字の大きさ'));
