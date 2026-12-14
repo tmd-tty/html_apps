@@ -264,6 +264,45 @@ await saveBy(() => key('Mod+s'));
 ok('saved in the listed order', (await readText('cols.csv')) === 'a,bee,c,d,e,f\r\n1,2,3,4,5,6\r\n', JSON.stringify(await readText('cols.csv')));
 await page.click('#cpClose');
 
+// ---- JSON を列に変換 ----
+await writeFile('json.csv', 'id,data\r\n1,"{""name"":""A"",""n"":12345678901234567890,""tags"":[1,2],""addr"":{""city"":""Tokyo"",""zip"":""100""}}"\r\n2," {""name"":""B"",""extra"":true,""addr"":null}"\r\n3,not json\r\n4,\r\n');
+await open('json.csv');
+await page.click('.h[data-h="0"]', { button: 'right' });
+await page.click('#ctx button:has-text("JSON を列に変換")');
+ok('no JSON in the column: message', (await page.textContent('#toast')).includes('JSON のオブジェクト'));
+await page.click('.h[data-h="1"]', { button: 'right' });
+await page.click('#ctx button:has-text("JSON を列に変換")');
+await page.waitForSelector('#dlg[open] .jx-keys');
+const jxKeys = () => page.$$eval('#dlg .jx-keys .k', (e) => e.map((x) => x.textContent));
+ok('dialog counts JSON rows and unreadable ones', (await page.textContent('#dlg .jx-note')).includes('2 行が JSON') && (await page.textContent('#dlg .jx-note')).includes('1 行あり'), await page.textContent('#dlg .jx-note'));
+ok('keys in order of appearance', JSON.stringify(await jxKeys()) === '["name","n","tags","addr","extra"]', JSON.stringify(await jxKeys()));
+await page.click('#dlg .jx-keys label:has(.k:text-is("extra")) input');
+ok('count follows the checkboxes', (await page.textContent('#dlg .jx-bar span')).includes('5 個のうち 4 個'));
+await page.click('#dlg button:has-text("列に変換")');
+await page.waitForFunction(() => __c.S.order.length === 6);
+ok('new columns right of the source', (await names()).join() === 'id,data,name,n,tags,addr');
+let jr = await rowsOf();
+ok('values: big number kept, arrays and objects as JSON', JSON.stringify(jr[0].slice(2)) === JSON.stringify(['A', '12345678901234567890', '[1,2]', '{"city":"Tokyo","zip":"100"}']), JSON.stringify(jr[0]));
+ok('missing keys, null and unreadable rows are empty', JSON.stringify(jr[1].slice(2)) === '["B","","",""]' && jr[2].slice(2).every((v) => v === '') && jr[3].slice(2).every((v) => v === ''));
+ok('new column is selected', (await T(() => __c.S.sel.c)) === 2);
+await key('Mod+z');
+ok('one undo removes all new columns', (await names()).join() === 'id,data');
+await page.click(cell(1, 1), { button: 'right' });
+await page.click('#ctx button:has-text("この列の JSON を列に変換")');
+await page.waitForSelector('#dlg[open] .jx-keys');
+await page.click('#dlg label:has-text("入れ子のオブジェクトも") input');
+ok('nested keys as parent.child (a key that is only null where it is not an object is left out)', JSON.stringify(await jxKeys()) === '["name","n","tags","addr.city","addr.zip","extra"]', JSON.stringify(await jxKeys()));
+await page.click('#dlg label:has-text("元の列を残す") input');
+await page.click('#dlg label:has-text("列名の前に") input');
+await page.click('#dlg button:has-text("列に変換")');
+await page.waitForFunction(() => __c.S.order.length === 7);
+ok('nested, source removed, prefixed names', (await names()).join() === 'id,data.name,data.n,data.tags,data.addr.city,data.addr.zip,data.extra', (await names()).join());
+jr = await rowsOf();
+ok('nested values', JSON.stringify(jr[0].slice(1)) === JSON.stringify(['A', '12345678901234567890', '[1,2]', 'Tokyo', '100', '']) && JSON.stringify(jr[1].slice(1)) === JSON.stringify(['B', '', '', '', '', 'true']), JSON.stringify(jr.slice(0, 2)));
+await page.screenshot({ path: `${OUT}/json.png` });
+await saveBy(() => key('Mod+s'));
+ok('saved with JSON fragments quoted', (await readText('json.csv')).split('\r\n')[1] === '1,A,12345678901234567890,"[1,2]",Tokyo,100,', JSON.stringify(await readText('json.csv')));
+
 // ---- 大きなファイル ----
 const N = 400000; // 高さがブラウザの上限を超え、スクロールを縮めて使う大きさ
 await T(async (n) => {

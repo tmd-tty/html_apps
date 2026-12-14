@@ -112,6 +112,16 @@ dialog h2{font-size:15px;margin:0;padding:14px 18px 6px}
 dialog .body{padding:4px 18px 8px;display:flex;flex-direction:column;gap:8px;overflow-wrap:anywhere}
 dialog input[type=text]{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);outline:0}
 dialog input[type=text]:focus{border-color:var(--accent)}
+.jx-opts{display:flex;flex-direction:column;gap:4px}
+.jx-opts label,.jx-keys label{display:flex;align-items:center;gap:6px}
+.jx-bar{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.jx-bar span{flex:1}
+.jx-bar .btn{height:24px;padding:0 8px;font-size:12px}
+.jx-keys{max-height:min(320px,40vh);overflow:auto;border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+.jx-keys label{padding:2px 0}
+.jx-keys .k{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,Consolas,Menlo,monospace;font-size:12px}
+.jx-keys .n{color:var(--muted);font-size:11px;white-space:nowrap}
+.jx-note{font-size:12px;color:var(--muted)}
 dialog .foot{display:flex;gap:8px;justify-content:flex-end;padding:10px 18px 14px}
 .keys{width:100%;border-collapse:collapse}
 .keys td{padding:4px 2px;border-bottom:1px solid var(--line)}
@@ -679,6 +689,7 @@ function columnMenu(c) {
     { label: '左に列を挿入', run: () => insertColumn(c) },
     { label: '右に列を挿入', run: () => insertColumn(c + 1) },
     { label: '列名の変更', run: () => askRename(c) },
+    { label: 'JSON を列に変換…', run: () => expandJson(c) },
     '-',
     { label: '列を削除', danger: true, disabled: nCols() <= 1, run: () => deleteColumn(c) },
   ];
@@ -698,7 +709,7 @@ grid.addEventListener('contextmenu', (e) => {
   if (h) { const c = +h.dataset.h; S.colSel = c; S.sel.c = c; render(); status(); showMenu(e.clientX, e.clientY, columnMenu(c)); return; }
   const r = rnEl ? +rnEl.dataset.rn : hit.r;
   if (hit) select(hit.r, hit.c); else select(r, S.sel.c);
-  showMenu(e.clientX, e.clientY, [...(hit ? [{ label: 'セルを編集', key: 'Enter', run: () => startEdit() }, '-'] : []), ...rowMenu(r), '-', ...columnMenu(S.sel.c).slice(0, 4)]);
+  showMenu(e.clientX, e.clientY, [...(hit ? [{ label: 'セルを編集', key: 'Enter', run: () => startEdit() }, '-'] : []), ...rowMenu(r), '-', ...columnMenu(S.sel.c).slice(0, 4), { label: 'この列の JSON を列に変換…', run: () => expandJson(S.sel.c) }]);
 });
 document.addEventListener('mousedown', (e) => { if (!e.target.closest('#ctx')) hideMenu(); });
 
@@ -846,6 +857,128 @@ $('#delimSel').onchange = () => changeFormat('delim', $('#delimSel').value, '区
 $('#encSel').onchange = () => changeFormat('enc', $('#encSel').value, '文字コード');
 $('#eolSel').onchange = () => { const old = S.eol, v = $('#eolSel').value; apply({ redo: () => { S.eol = v; }, undo: () => { S.eol = old; } }); };
 
+/* ---------- JSON を列に展開 ----------
+   セルに入っている JSON のオブジェクトを読み、選んだキーを新しい列にする。
+   大きな数(12345678901234567890 など)は丸めずに元の書き方のまま取り出す */
+const RAW_JSON = typeof JSON.rawJSON === 'function' && typeof JSON.isRawJSON === 'function';
+const isRaw = (v) => RAW_JSON && JSON.isRawJSON(v);
+const keepNumbers = (k, v, ctx) => (typeof v === 'number' && ctx && ctx.source ? JSON.rawJSON(ctx.source) : v);
+/** セルの値を JSON のオブジェクトとして読む。オブジェクトでなければ undefined */
+function cellJson(s) {
+  s = s.trim();
+  if (s.charCodeAt(0) !== 123) return undefined; // {
+  try { const v = RAW_JSON ? JSON.parse(s, keepNumbers) : JSON.parse(s); return v && typeof v === 'object' && !Array.isArray(v) ? v : undefined; } catch { return undefined; }
+}
+const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v) && !isRaw(v);
+/** 値を CSV のセルの文字にする。null は空、オブジェクトと配列は JSON の文字のまま */
+function jsonCell(v) {
+  if (v == null) return '';
+  if (isRaw(v)) return v.rawJSON;
+  if (typeof v === 'object') return JSON.stringify(v);
+  return String(v);
+}
+/** オブジェクトの値を、キーの道筋(配列)ごとに fn に渡す。nested なら入れ子のオブジェクトの中まで分ける */
+function jsonLeaves(obj, nested, fn, path = []) {
+  for (const k of Object.keys(obj)) {
+    const v = obj[k], p = [...path, k];
+    if (nested && isObj(v) && Object.keys(v).length && p.length < 10) jsonLeaves(v, nested, fn, p); else fn(p, v);
+  }
+}
+const pathGet = (obj, path) => { let v = obj; for (const k of path) { if (!isObj(v) || !Object.prototype.hasOwnProperty.call(v, k)) return undefined; v = v[k]; } return v; };
+/** 列の全行を調べ、出てきたキーを出てきた順に数える */
+async function scanJson(c) {
+  const top = new Map(), deep = new Map();
+  let objs = 0, bad = 0, empty = 0, last = performance.now();
+  const add = (m, path, v) => { const id = JSON.stringify(path); let x = m.get(id); if (x) x.n++; else m.set(id, x = { path, n: 1, filled: false }); if (v != null) x.filled = true; };
+  for (let r = 0; r < S.rows.length; r++) {
+    const v = val(r, c);
+    if (!v.trim()) { empty++; continue; }
+    const o = cellJson(v);
+    if (!o) { bad++; continue; }
+    objs++;
+    jsonLeaves(o, false, (p) => add(top, p));
+    jsonLeaves(o, true, (p, x) => add(deep, p, x));
+    if ((r & 4095) === 0 && performance.now() - last > 80) { progress('JSON を調べています…', r / S.rows.length, `${r.toLocaleString()} 行`); await tick(); last = performance.now(); }
+  }
+  // 入れ子を分けるとき、ほかの行ではオブジェクトで、この行では null だけのキー(例: addr が null)は列にしない
+  const ids = [...deep.keys()], parent = (k) => ids.some((id) => id.length > k.length && id.startsWith(k.slice(0, -1) + ','));
+  return { top: [...top.values()], deep: [...deep.entries()].filter(([id, k]) => k.filled || !parent(id)).map(([, k]) => k), objs, bad, empty };
+}
+/** 選んだ列の JSON を、新しい列に分ける */
+async function expandJson(c) {
+  endEdit(true);
+  if (!S.rows.length) return;
+  const src = S.order[c], srcName = S.cols[src].name || `${c + 1} 列目`;
+  let info;
+  try { info = await scanJson(c); } finally { progress(null); }
+  if (!info.objs) { toast(`「${srcName}」の列に JSON のオブジェクト({ … })が見つかりません`, true); return; }
+  // 設定のダイアログ
+  const body = el('div', 'jx');
+  body.append(el('div', 'jx-note', `${info.objs.toLocaleString()} 行が JSON のオブジェクトです` + (info.bad ? `(JSON として読めない値が ${info.bad.toLocaleString()} 行あり、その行の新しい列は空になります)` : '') + (info.empty ? `。空の行は ${info.empty.toLocaleString()} 行です` : '')));
+  const opts = el('div', 'jx-opts');
+  const chk = (label, on) => { const l = el('label'), x = el('input'); x.type = 'checkbox'; x.checked = on; l.append(x, el('span', '', label)); opts.append(l); return x; };
+  const nestedChk = chk('入れ子のオブジェクトも列に分ける(キーは「親.子」)', false);
+  const keepChk = chk('元の列を残す', true);
+  const prefixChk = chk(`列名の前に「${srcName}.」を付ける`, false);
+  body.append(opts);
+  const bar = el('div', 'jx-bar'), count = el('span'), all = el('button', 'btn', 'すべて選ぶ'), none = el('button', 'btn', 'すべて外す');
+  all.type = none.type = 'button';
+  bar.append(count, all, none);
+  const list = el('div', 'jx-keys');
+  body.append(bar, list);
+  const picked = { top: new Set(info.top.map((k) => JSON.stringify(k.path))), deep: new Set(info.deep.map((k) => JSON.stringify(k.path))) };
+  const LIMIT = 1000;
+  const drawKeys = () => {
+    const mode = nestedChk.checked ? 'deep' : 'top', keys = info[mode], set = picked[mode];
+    list.replaceChildren();
+    for (const k of keys.slice(0, LIMIT)) {
+      const id = JSON.stringify(k.path), l = el('label'), x = el('input');
+      x.type = 'checkbox'; x.checked = set.has(id);
+      x.onchange = () => { if (x.checked) set.add(id); else set.delete(id); drawCount(); };
+      l.append(x, el('span', 'k', k.path.join('.')), el('span', 'n', `${k.n.toLocaleString()} 件`));
+      l.title = k.path.join('.');
+      list.append(l);
+    }
+    if (keys.length > LIMIT) list.append(el('div', 'jx-note', `キーが多いため、最初の ${LIMIT} 個だけを表示しています`));
+    drawCount();
+  };
+  const drawCount = () => { const mode = nestedChk.checked ? 'deep' : 'top'; count.textContent = `キー ${info[mode].length} 個のうち ${info[mode].filter((k) => picked[mode].has(JSON.stringify(k.path))).length} 個を列にします`; };
+  nestedChk.onchange = drawKeys;
+  all.onclick = () => { const mode = nestedChk.checked ? 'deep' : 'top'; info[mode].slice(0, LIMIT).forEach((k) => picked[mode].add(JSON.stringify(k.path))); drawKeys(); };
+  none.onclick = () => { picked[nestedChk.checked ? 'deep' : 'top'].clear(); drawKeys(); };
+  drawKeys();
+  const go = await dialog(`「${srcName}」の JSON を列に変換`, body, [{ label: 'キャンセル', value: null }, { label: '列に変換', value: 'ok', primary: true }]);
+  grid.focus();
+  if (go !== 'ok') return;
+  const mode = nestedChk.checked ? 'deep' : 'top', keys = info[mode].filter((k) => picked[mode].has(JSON.stringify(k.path))).slice(0, LIMIT);
+  if (!keys.length) { toast('列にするキーを選んでください', true); return; }
+  // 新しい列に値を書く。列はまだ並びに入れないので、元に戻すときは並びを戻すだけでよい
+  const nested = nestedChk.checked, ps = keys.map((k) => {
+    S.cols.push({ name: (prefixChk.checked ? `${srcName}.` : '') + k.path.join('.'), w: 0 });
+    return S.cols.length - 1;
+  });
+  let last = performance.now();
+  try {
+    for (let r = 0; r < S.rows.length; r++) {
+      const v = val(r, c), o = v.trim() ? cellJson(v) : undefined, row = S.rows[r];
+      while (row.length < S.cols.length) row.push('');
+      if (o) keys.forEach((k, i) => { const x = nested ? pathGet(o, k.path) : o[k.path[0]]; row[ps[i]] = nested && isObj(x) && Object.keys(x).length ? '' : jsonCell(x); }); // 分けたオブジェクトは子の列に入る
+      if ((r & 4095) === 0 && performance.now() - last > 80) { progress('列に変換しています…', r / S.rows.length, `${r.toLocaleString()} 行`); await tick(); last = performance.now(); }
+    }
+  } finally { progress(null); }
+  // 幅は見出しと先頭の値から決める
+  for (const p of ps) {
+    let m = S.cols[p].name.length + 2;
+    for (let r = 0; r < Math.min(200, S.rows.length); r++) m = Math.max(m, Math.min(40, (S.rows[r][p] || '').length));
+    S.cols[p].w = Math.round(Math.max(64, Math.min(320, m * 8 + 22)));
+  }
+  const next = [...S.order.slice(0, c + 1), ...ps, ...S.order.slice(c + 1)].filter((p) => keepChk.checked || p !== src);
+  setOrder(next);
+  const first = S.order.indexOf(ps[0]);
+  S.sel.c = first; S.colSel = first; reveal(S.sel.r, first); render(); status();
+  toast(`${ps.length} 列を追加しました` + (info.bad ? `(読めない値の ${info.bad.toLocaleString()} 行は空です)` : ''));
+}
+
 /* ---------- 列の一覧 ----------
    いまの列の番号と名前を並べ、ドラッグやボタンで順番を入れ替える。選んだ列(picked)は元の列番号で覚える */
 const CP = { picked: new Set(), anchor: null };
@@ -992,7 +1125,7 @@ $('#addColBtn').onclick = () => insertColumn(nCols() ? S.sel.c + 1 : 0);
 $('#fileInput').onchange = async (e) => { const f = e.target.files[0]; if (f) await load(f, null); };
 $('#helpBtn').onclick = () => {
   const t = el('table', 'keys');
-  for (const [a, b] of [['開く / 上書き保存 / 名前を付けて保存', `${MOD}+O / ${MOD}+S / ${MOD}+Shift+S`], ['セルの編集', 'ダブルクリック / Enter / F2 / 文字を打つ'], ['編集の確定 / 取り消し', 'Enter・Tab / Esc'], ['セル内の改行', 'Alt+Enter / Shift+Enter'], ['移動', '矢印キー / Tab / PageUp・PageDown'], ['端へ移動', `${MOD}+矢印キー / Home・End`], ['列の並べ替え', `見出しをドラッグ / ${MOD}+Shift+←→ / 「列の一覧」`], ['列の一覧で並べ替え', 'ドラッグ / Alt+↑↓ / Alt+Home・End'], ['列の幅', '見出しの右端をドラッグ'], ['行・列の追加と削除', '右クリック'], ['値を消す', 'Delete'], ['コピー / 切り取り / 貼り付け', `${MOD}+C / ${MOD}+X / ${MOD}+V`], ['検索', `${MOD}+F(Enter で次、Shift+Enter で前)`], ['元に戻す / やり直す', `${MOD}+Z / ${MOD}+Shift+Z`]]) {
+  for (const [a, b] of [['開く / 上書き保存 / 名前を付けて保存', `${MOD}+O / ${MOD}+S / ${MOD}+Shift+S`], ['セルの編集', 'ダブルクリック / Enter / F2 / 文字を打つ'], ['編集の確定 / 取り消し', 'Enter・Tab / Esc'], ['セル内の改行', 'Alt+Enter / Shift+Enter'], ['移動', '矢印キー / Tab / PageUp・PageDown'], ['端へ移動', `${MOD}+矢印キー / Home・End`], ['列の並べ替え', `見出しをドラッグ / ${MOD}+Shift+←→ / 「列の一覧」`], ['列の一覧で並べ替え', 'ドラッグ / Alt+↑↓ / Alt+Home・End'], ['列の幅', '見出しの右端をドラッグ'], ['行・列の追加と削除', '右クリック'], ['JSON を列に変換', '見出しかセルを右クリック'], ['値を消す', 'Delete'], ['コピー / 切り取り / 貼り付け', `${MOD}+C / ${MOD}+X / ${MOD}+V`], ['検索', `${MOD}+F(Enter で次、Shift+Enter で前)`], ['元に戻す / やり直す', `${MOD}+Z / ${MOD}+Shift+Z`]]) {
     const tr = el('tr'); tr.append(el('td', '', a)); const td = el('td'); td.append(el('kbd', '', b)); tr.append(td); t.append(tr);
   }
   dialog('操作の一覧', t, [{ label: '閉じる', value: null, primary: true }]);
