@@ -82,6 +82,18 @@ header{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:7px 10px;b
 .cl .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cl .org{flex:none;font-size:11px;color:var(--muted)}
 .cl.drag{opacity:.4}
+.cl input,.kl input{flex:none;margin:0;cursor:pointer}
+.cl.off .nm,.cl.off .no{color:var(--muted);text-decoration:line-through}
+.cl.cj .nm{color:var(--accent)}
+.tw{flex:none;width:14px;text-align:center;font-size:10px;color:var(--muted);cursor:pointer}
+.tw.none{cursor:default}
+.kl{display:flex;align-items:center;gap:6px;height:26px;padding-right:10px;font-size:12px;cursor:pointer;border-bottom:1px solid var(--grid);background:var(--bg)}
+.kl:hover{background:var(--hover)}
+.kl.none{padding-left:40px;color:var(--muted);cursor:default}
+.kl .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,Consolas,Menlo,monospace}
+.cp-save{display:flex;align-items:flex-start;gap:6px;padding:6px 10px;font-size:12px;border-top:1px solid var(--line)}
+.cp-save input{margin-top:2px}
+.h.hj{color:var(--accent);font-style:italic}
 .cl-mark{position:absolute;left:0;right:0;height:3px;background:var(--accent);pointer-events:none}
 #cpHint{padding:6px 10px;font-size:11px;color:var(--muted);border-top:1px solid var(--line)}
 #main.dragover #empty,#main.dragover #grid{box-shadow:inset 0 0 0 3px var(--accent)}
@@ -113,14 +125,7 @@ dialog .body{padding:4px 18px 8px;display:flex;flex-direction:column;gap:8px;ove
 dialog input[type=text]{height:34px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);outline:0}
 dialog input[type=text]:focus{border-color:var(--accent)}
 .jx-opts{display:flex;flex-direction:column;gap:4px}
-.jx-opts label,.jx-keys label{display:flex;align-items:center;gap:6px}
-.jx-bar{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
-.jx-bar span{flex:1}
-.jx-bar .btn{height:24px;padding:0 8px;font-size:12px}
-.jx-keys{max-height:min(320px,40vh);overflow:auto;border:1px solid var(--line);border-radius:6px;padding:4px 8px}
-.jx-keys label{padding:2px 0}
-.jx-keys .k{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,Consolas,Menlo,monospace;font-size:12px}
-.jx-keys .n{color:var(--muted);font-size:11px;white-space:nowrap}
+.jx-opts label{display:flex;align-items:center;gap:6px}
 .jx-note{font-size:12px;color:var(--muted)}
 dialog.wide{width:min(680px,calc(100vw - 32px))}
 .mg-files{font-size:12px;color:var(--muted)}
@@ -156,7 +161,7 @@ kbd{font:12px ui-monospace,Consolas,Menlo,monospace;background:var(--panel2);bor
   <button class="btn" id="addRowBtn" title="選んでいる行の下に行を追加します" disabled>行を追加</button>
   <button class="btn" id="addColBtn" title="選んでいる列の右に列を追加します" disabled>列を追加</button>
   <button class="btn" id="mergeBtn" title="別の CSV の行を、列名を合わせて末尾に追加します" disabled>行をマージ</button>
-  <button class="btn" id="colsBtn" title="列の番号と名前を一覧にして、順番を入れ替えます" disabled>列の一覧</button>
+  <button class="btn" id="colsBtn" title="列の表示と非表示、JSON の中の項目の表示、並べ替えをします" disabled>列の一覧</button>
   <i class="sep"></i>
   <input id="find" type="search" placeholder="検索(Enter で次へ)" spellcheck="false" disabled>
   <span class="grow"></span>
@@ -176,10 +181,15 @@ kbd{font:12px ui-monospace,Consolas,Menlo,monospace;background:var(--panel2);bor
       <button class="btn icon" data-mv="bottom" title="末尾へ(Alt+End)" aria-label="末尾へ">⤓</button>
       <button class="btn" id="cpReset" title="読み込んだときの列の順に戻します">元の順に戻す</button>
     </div>
+    <div class="cp-tools">
+      <button class="btn" id="cpShowAll" title="隠した列をすべて表示します">すべて表示</button>
+      <button class="btn" id="cpOnly" title="選んだ列だけを表示し、ほかは隠します">選んだ列だけ表示</button>
+    </div>
     <div class="cp-to">選んだ列を <input id="cpTo" type="number" min="1" step="1"> 番目へ <button class="btn" id="cpToBtn" style="height:26px;padding:0 8px;font-size:12px">移動</button></div>
     <input id="cpFilter" type="search" placeholder="列名で絞り込み" spellcheck="false">
     <div id="cpList" tabindex="0" role="listbox" aria-multiselectable="true"></div>
-    <div id="cpHint">ドラッグで並べ替え。Shift / Ctrl で複数選べます</div>
+    <label class="cp-save"><input type="checkbox" id="cpSaveView"> 表示どおりに保存する(隠した列は保存せず、JSON の列も保存)</label>
+    <div id="cpHint"></div>
   </aside>
 </div>
 <footer>
@@ -212,15 +222,27 @@ const ROW_H = 26, HEAD_H = 30, RN_MIN = 56, MAX_PX = 8000000, HISTORY_MAX = 200;
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 /* ---------- 状態 ----------
-   rows は読み込んだ行の配列(各行は文字列の配列)。列の並べ替えは order(表示順 → 元の列番号)を入れ替えるだけで、データは動かさない。
-   cols は元の列番号ごとの { name, w }。列を削除しても order から外すだけなので、元に戻すのも速い */
+   rows は読み込んだ行の配列(各行は文字列の配列)。列の並べ替えは list(並び順 → 元の列番号)を入れ替えるだけで、データは動かさない。
+   cols は元の列番号ごとの { name, w, hidden, json }。列を削除しても list から外すだけなので、元に戻すのも速い。
+   view は list のうち表示している列で、表の列の位置(c)は view の位置。json がある列は、元の列の JSON から値を取り出して見せる */
 const S = {
-  file: null, handle: null, name: '', rows: [], cols: [], order: [], header: true,
+  file: null, handle: null, name: '', rows: [], cols: [], list: [], view: [], saveView: false, header: true,
   enc: 'utf-8', delim: ',', eol: '\r\n',
   sel: { r: 0, c: 0 }, colSel: null, past: [], future: [], savedAt: 0, hist: 0, base: 0, hit: null,
 };
-const nCols = () => S.order.length;
-const val = (r, c) => { const row = S.rows[r]; const v = row && row[S.order[c]]; return v == null ? '' : v; };
+const nCols = () => S.view.length;
+/** 元の列番号 p の値 */
+function cellP(r, p) {
+  const row = S.rows[r];
+  if (!row) return '';
+  const col = S.cols[p];
+  if (col && col.json) return jsonPick(row[col.json.src], col.json.path);
+  const v = row[p];
+  return v == null ? '' : v;
+}
+const val = (r, c) => cellP(r, S.view[c]);
+const isJsonCol = (c) => !!(S.cols[S.view[c]] && S.cols[S.view[c]].json);
+function syncView() { S.view = S.list.filter((p) => !S.cols[p].hidden); }
 const isDirty = () => S.hist !== S.savedAt;
 
 /* ---------- 通知・進み具合・ダイアログ ---------- */
@@ -410,7 +432,8 @@ async function load(file, handle, enc, delim) {
     Object.assign(S, { file, handle, name: file.name, rows: r.rows, enc: r.enc, delim: r.delim, eol: r.eol, header: true, past: [], future: [], savedAt: 0, hist: 0, base: 0, sel: { r: 0, c: 0 }, colSel: null, hit: null });
     const names = S.header && S.rows.length ? S.rows.shift() : [];
     S.cols = Array.from({ length: w }, (_, i) => ({ name: names[i] != null ? names[i] : `列${i + 1}`, w: 0 }));
-    S.order = S.cols.map((_, i) => i);
+    S.list = S.cols.map((_, i) => i); syncView(); S.saveView = false;
+    jsonCache.clear(); looksCache.clear(); keysCache.clear(); CP.open = new Set();
     autoWidths();
     CP.picked = new Set(); CP.anchor = null;
     $('#grid').scrollTop = 0; $('#grid').scrollLeft = 0;
@@ -438,7 +461,7 @@ function autoWidths() {
 /* ---------- 描画 ---------- */
 const grid = $('#grid'), layer = $('#layer'), sizer = $('#sizer');
 const rnWidth = () => Math.max(RN_MIN, String(S.rows.length).length * 8 + 22);
-const colX = (c) => { let x = rnWidth(); for (let i = 0; i < c; i++) x += S.cols[S.order[i]].w; return x; };
+const colX = (c) => { let x = rnWidth(); for (let i = 0; i < c; i++) x += S.cols[S.view[i]].w; return x; };
 const totalW = () => colX(nCols()) + 40;
 /** 行がとても多いときは、スクロール量を縮めて使う(ブラウザの高さの上限を超えないように) */
 function vMetrics() {
@@ -460,11 +483,12 @@ function render() {
   layer.style.height = `${m.viewH}px`; layer.style.width = `${tw}px`;
   sizer.style.height = `${Math.max(0, m.sizerH - m.viewH)}px`; sizer.style.width = `${tw}px`;
   const first = Math.floor(m.vt / ROW_H), off = first * ROW_H - m.vt, count = Math.ceil((m.viewH - HEAD_H) / ROW_H) + 1;
-  const widths = S.order.map((p) => S.cols[p].w);
+  const widths = S.view.map((p) => S.cols[p].w);
   let h = `<div class="hr" style="width:${tw}px"><div class="rn" style="width:${rn}px"></div>`;
   for (let c = 0; c < n; c++) {
-    const name = S.cols[S.order[c]].name;
-    h += `<div class="h${S.colSel === c ? ' sel' : ''}" data-h="${c}" style="width:${widths[c]}px" title="${esc(name)}(ドラッグで並べ替え、右クリックでメニュー)">${cellHtml(name) || '&nbsp;'}<div class="rs" data-rs="${c}"></div></div>`;
+    const name = S.cols[S.view[c]].name;
+    const js = S.cols[S.view[c]].json, tip = js ? `${name}(「${S.cols[js.src].name}」の JSON から取り出した列。編集はできません)` : `${name}(ドラッグで並べ替え、右クリックでメニュー)`;
+    h += `<div class="h${S.colSel === c ? ' sel' : ''}${js ? ' hj' : ''}" data-h="${c}" style="width:${widths[c]}px" title="${esc(tip)}">${cellHtml(name) || '&nbsp;'}<div class="rs" data-rs="${c}"></div></div>`;
   }
   h += '</div>';
   for (let k = 0; k < count; k++) {
@@ -492,8 +516,9 @@ function show() {
 function status() {
   $('#fileName').textContent = S.file ? S.name : 'ファイルを開いていません';
   $('#dirty').hidden = !isDirty();
-  $('#dims').textContent = S.file ? `${S.rows.length.toLocaleString()} 行 × ${nCols()} 列` : '';
-  $('#pos').textContent = S.file && nCols() ? `${S.sel.r + 1} 行目・${S.cols[S.order[S.sel.c]] ? S.cols[S.order[S.sel.c]].name || `${S.sel.c + 1} 列目` : ''}` : '';
+  const hid = S.list.length - S.view.length;
+  $('#dims').textContent = S.file ? `${S.rows.length.toLocaleString()} 行 × ${nCols()} 列${hid ? `(非表示 ${hid} 列)` : ''}` : '';
+  $('#pos').textContent = S.file && nCols() ? `${S.sel.r + 1} 行目・${S.cols[S.view[S.sel.c]] ? S.cols[S.view[S.sel.c]].name || `${S.sel.c + 1} 列目` : ''}` : '';
   $('#headerChk').checked = S.header; $('#delimSel').value = S.delim; $('#encSel').value = S.enc; $('#eolSel').value = S.eol;
   $('#undoBtn').disabled = !S.past.length; $('#redoBtn').disabled = !S.future.length;
   document.title = `${isDirty() ? '● ' : ''}${S.name || 'CSV Editor'} - CSV Editor`;
@@ -505,7 +530,7 @@ function reveal(r, c) {
   let vt = m.vt;
   if (r * ROW_H < vt) vt = r * ROW_H; else if ((r + 1) * ROW_H > vt + dataView) vt = (r + 1) * ROW_H - dataView;
   if (vt !== m.vt) grid.scrollTop = m.maxVirtual ? (vt / m.maxVirtual) * m.maxScroll : 0;
-  const x = colX(c), w = S.cols[S.order[c]] ? S.cols[S.order[c]].w : 0, rn = rnWidth();
+  const x = colX(c), w = S.cols[S.view[c]] ? S.cols[S.view[c]].w : 0, rn = rnWidth();
   if (x - rn < grid.scrollLeft) grid.scrollLeft = x - rn; else if (x + w > grid.scrollLeft + grid.clientWidth - 18) grid.scrollLeft = x + w - grid.clientWidth + 18;
 }
 function select(r, c, keepCol) {
@@ -524,33 +549,75 @@ function apply(op) {
 }
 function undo() { const op = S.past.pop(); if (!op) return; op.undo(); S.future.push(op); S.hist = S.past.length ? S.past[S.past.length - 1].at : S.base; render(); status(); }
 function redo() { const op = S.future.pop(); if (!op) return; op.redo(); S.past.push(op); S.hist = op.at; render(); status(); }
-const setCell = (r, c, v) => { const p = S.order[c]; const row = S.rows[r]; while (row.length <= p) row.push(''); row[p] = v; };
+const setCell = (r, c, v) => { const p = S.view[c]; const row = S.rows[r]; while (row.length <= p) row.push(''); row[p] = v; };
+/** JSON から取り出した列は編集できないので、知らせる。編集できない列なら true */
+function jsonReadOnly(c) {
+  if (!isJsonCol(c)) return false;
+  toast(`JSON から取り出した列は編集できません。元の列「${S.cols[S.cols[S.view[c]].json.src].name}」を編集してください`, true);
+  return true;
+}
 function editCell(r, c, v) {
+  if (jsonReadOnly(c)) return;
   const old = val(r, c);
   if (old === v) return;
   apply({ redo: () => setCell(r, c, v), undo: () => setCell(r, c, old) });
 }
+/** 列の並び(隠した列も含む)を置き換える。selP は操作のあとに選ぶ列 */
+function setList(list, selP, colSel) {
+  S.list = list.slice(); syncView();
+  const c = S.view.indexOf(selP);
+  S.sel.c = c >= 0 ? c : Math.max(0, Math.min(S.sel.c, S.view.length - 1));
+  S.colSel = colSel && c >= 0 ? c : null;
+}
+/** 列の並びを変える操作(1回で元に戻せる)。変わらなければ false */
+function listOp(next, selP, colSel) {
+  const prev = S.list.slice(), prevP = S.view[S.sel.c];
+  if (prev.join() === next.join()) return false;
+  apply({ redo: () => setList(next, selP, colSel), undo: () => setList(prev, prevP, colSel) });
+  return true;
+}
 function moveColumn(from, to) {
   to = Math.max(0, Math.min(nCols() - 1, to));
   if (from === to) return;
-  const mv = (a, b) => { const [p] = S.order.splice(a, 1); S.order.splice(b, 0, p); };
-  apply({ redo: () => { mv(from, to); S.colSel = to; S.sel.c = to; }, undo: () => { mv(to, from); S.colSel = from; S.sel.c = from; } });
-  reveal(S.sel.r, to); render();
+  const p = S.view[from], q = S.view[to], next = S.list.filter((x) => x !== p);
+  const i = next.indexOf(q);
+  next.splice(to > from ? i + 1 : i, 0, p);
+  listOp(next, p, true);
+  reveal(S.sel.r, S.sel.c); render();
 }
 function insertColumn(at) {
   const p = S.cols.length;
   S.cols.push({ name: `列${p + 1}`, w: 100 });
-  apply({ redo: () => { S.order.splice(at, 0, p); S.colSel = at; S.sel.c = at; }, undo: () => { S.order.splice(at, 1); S.colSel = null; S.sel.c = Math.min(S.sel.c, nCols() - 1); } });
+  const next = S.list.slice(), v = S.view;
+  const i = at < v.length ? next.indexOf(v[at]) : v.length ? next.indexOf(v[v.length - 1]) + 1 : next.length;
+  next.splice(i, 0, p);
+  listOp(next, p, true);
 }
 function deleteColumn(c) {
   if (nCols() <= 1) { toast('最後の列は削除できません', true); return; }
-  const p = S.order[c];
-  apply({ redo: () => { S.order.splice(c, 1); S.colSel = null; S.sel.c = Math.min(c, nCols() - 1); }, undo: () => { S.order.splice(c, 0, p); S.colSel = c; S.sel.c = c; } });
+  const p = S.view[c];
+  listOp(S.list.filter((x) => x !== p), S.view[c + 1] ?? S.view[c - 1], false);
 }
-function renameColumn(c, name) {
-  const p = S.order[c], old = S.cols[p].name;
+function renameColumn(c, name) { renameP(S.view[c], name); }
+function renameP(p, name) {
+  const old = S.cols[p].name;
   if (old === name) return;
   apply({ redo: () => { S.cols[p].name = name; }, undo: () => { S.cols[p].name = old; } });
+}
+/** 列を隠す / 表示する。1列は必ず表示する */
+function setHidden(ps, hidden) {
+  ps = ps.filter((p) => !!S.cols[p].hidden !== hidden);
+  if (!ps.length) return false;
+  if (hidden && !S.view.some((p) => !ps.includes(p))) { toast('すべての列は隠せません。1列は表示してください', true); return false; }
+  const cur = S.view[S.sel.c];
+  const set = (h) => {
+    for (const p of ps) S.cols[p].hidden = h;
+    syncView();
+    const c = S.view.indexOf(cur);
+    S.sel.c = c >= 0 ? c : Math.max(0, Math.min(S.sel.c, S.view.length - 1)); S.colSel = null;
+  };
+  apply({ redo: () => set(hidden), undo: () => set(!hidden) });
+  return true;
 }
 function insertRow(at) {
   apply({ redo: () => { S.rows.splice(at, 0, []); S.sel.r = at; }, undo: () => { S.rows.splice(at, 1); S.sel.r = Math.min(at, S.rows.length - 1); } });
@@ -565,9 +632,9 @@ function deleteRow(r) {
 function setHeader(on) {
   if (on === S.header) return;
   const names = S.cols.map((c) => c.name);
-  const toHeader = () => { const first = S.rows.shift() || []; S.cols.forEach((c, i) => { c.name = first[i] != null ? first[i] : ''; }); S.header = true; };
-  const toRow = () => { S.rows.unshift(S.cols.map((c) => c.name)); S.cols.forEach((c, i) => { c.name = `列${i + 1}`; }); S.header = false; };
-  apply(on ? { redo: toHeader, undo: () => { S.rows.unshift(S.cols.map((c) => c.name)); S.cols.forEach((c, i) => { c.name = names[i]; }); S.header = false; } }
+  const toHeader = () => { const first = S.rows.shift() || []; S.cols.forEach((c, i) => { if (!c.json) c.name = first[i] != null ? first[i] : ''; }); S.header = true; };
+  const toRow = () => { S.rows.unshift(S.cols.map((c) => (c.json ? '' : c.name))); S.cols.forEach((c, i) => { if (!c.json) c.name = `列${i + 1}`; }); S.header = false; };
+  apply(on ? { redo: toHeader, undo: () => { S.rows.unshift(S.cols.map((c) => (c.json ? '' : c.name))); S.cols.forEach((c, i) => { c.name = names[i]; }); S.header = false; } }
     : { redo: toRow, undo: () => { S.rows.shift(); S.cols.forEach((c, i) => { c.name = names[i]; }); S.header = true; } });
   $('#headerChk').checked = S.header;
 }
@@ -578,13 +645,13 @@ let editing = null;
 function placeEditor() {
   if (!editing) return;
   const { r, c } = editing, m = vMetrics();
-  const x = colX(c) - grid.scrollLeft, y = HEAD_H + r * ROW_H - m.vt, w = Math.max(S.cols[S.order[c]].w, 120);
+  const x = colX(c) - grid.scrollLeft, y = HEAD_H + r * ROW_H - m.vt, w = Math.max(S.cols[S.view[c]].w, 120);
   const lines = Math.min(10, Math.max(1, editor.value.split('\n').length));
   editor.style.left = `${x}px`; editor.style.top = `${y}px`;
   editor.style.width = `${Math.min(Math.max(w, 240), grid.clientWidth - 20)}px`; editor.style.height = `${Math.max(ROW_H, lines * 20 + 10)}px`;
 }
 function startEdit(text) {
-  if (!S.file || !nCols() || !S.rows.length) return;
+  if (!S.file || !nCols() || !S.rows.length || jsonReadOnly(S.sel.c)) return;
   editing = { ...S.sel };
   editor.value = text != null ? text : val(editing.r, editing.c);
   editor.hidden = false;
@@ -638,12 +705,12 @@ function startColumnDrag(e, from) {
   const target = (clientX) => {
     const gx = clientX - grid.getBoundingClientRect().left + grid.scrollLeft;
     let x = rnWidth();
-    for (let c = 0; c < nCols(); c++) { const w = S.cols[S.order[c]].w; if (gx < x + w / 2) return c; x += w; }
+    for (let c = 0; c < nCols(); c++) { const w = S.cols[S.view[c]].w; if (gx < x + w / 2) return c; x += w; }
     return nCols();
   };
   const move = (ev) => {
     if (!ghost && Math.abs(ev.clientX - x0) < 5) return;
-    if (!ghost) { ghost = el('div', 'ghost', S.cols[S.order[from]].name || `${from + 1} 列目`); document.body.append(ghost); mark = el('div', 'drop-mark'); }
+    if (!ghost) { ghost = el('div', 'ghost', S.cols[S.view[from]].name || `${from + 1} 列目`); document.body.append(ghost); mark = el('div', 'drop-mark'); }
     ghost.style.left = `${ev.clientX + 12}px`; ghost.style.top = `${ev.clientY + 8}px`;
     const slot = target(ev.clientX);
     to = slot > from ? slot - 1 : slot;
@@ -664,7 +731,7 @@ function startColumnDrag(e, from) {
 }
 function startResize(e, c) {
   e.preventDefault(); e.stopPropagation();
-  const col = S.cols[S.order[c]], x0 = e.clientX, w0 = col.w;
+  const col = S.cols[S.view[c]], x0 = e.clientX, w0 = col.w;
   const move = (ev) => { col.w = Math.max(40, Math.min(1200, w0 + ev.clientX - x0)); renderSoon(); };
   const up = () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
@@ -688,9 +755,10 @@ function showMenu(x, y, items) {
   m.style.left = `${Math.max(4, Math.min(x, innerWidth - r.width - 6))}px`; m.style.top = `${Math.max(4, Math.min(y, innerHeight - r.height - 6))}px`;
   m.querySelector('button:not(:disabled)').focus();
 }
-async function askRename(c) {
-  const name = await dialog('列名の変更', null, [{ label: 'キャンセル', value: null }, { label: '変更', value: true, primary: true }], S.cols[S.order[c]].name);
-  if (name != null) renameColumn(c, name);
+function askRename(c) { return askRenameP(S.view[c]); }
+async function askRenameP(p) {
+  const name = await dialog('列名の変更', null, [{ label: 'キャンセル', value: null }, { label: '変更', value: true, primary: true }], S.cols[p].name);
+  if (name != null) renameP(p, name);
   grid.focus();
 }
 function columnMenu(c) {
@@ -700,12 +768,12 @@ function columnMenu(c) {
     { label: '右へ移動', key: `${MOD}+Shift+→`, disabled: c === last, run: () => moveColumn(c, c + 1) },
     { label: '先頭へ移動', disabled: c === 0, run: () => moveColumn(c, 0) },
     { label: '末尾へ移動', disabled: c === last, run: () => moveColumn(c, last) },
-    { label: '列の一覧で並べ替え', run: () => { CP.picked = new Set([S.order[c]]); CP.anchor = S.order[c]; toggleCols(true); } },
+    { label: '列の一覧(表示と並べ替え)', run: () => { CP.picked = new Set([S.view[c]]); CP.anchor = CP.cursor = S.view[c]; toggleCols(true); } },
     '-',
     { label: '左に列を挿入', run: () => insertColumn(c) },
     { label: '右に列を挿入', run: () => insertColumn(c + 1) },
     { label: '列名の変更', run: () => askRename(c) },
-    { label: 'JSON を列に変換…', run: () => expandJson(c) },
+    { label: '列を隠す', disabled: nCols() <= 1, run: () => setHidden([S.view[c]], true) },
     '-',
     { label: '列を削除', danger: true, disabled: nCols() <= 1, run: () => deleteColumn(c) },
   ];
@@ -725,7 +793,7 @@ grid.addEventListener('contextmenu', (e) => {
   if (h) { const c = +h.dataset.h; S.colSel = c; S.sel.c = c; render(); status(); showMenu(e.clientX, e.clientY, columnMenu(c)); return; }
   const r = rnEl ? +rnEl.dataset.rn : hit.r;
   if (hit) select(hit.r, hit.c); else select(r, S.sel.c);
-  showMenu(e.clientX, e.clientY, [...(hit ? [{ label: 'セルを編集', key: 'Enter', run: () => startEdit() }, '-'] : []), ...rowMenu(r), '-', ...columnMenu(S.sel.c).slice(0, 4), { label: 'この列の JSON を列に変換…', run: () => expandJson(S.sel.c) }]);
+  showMenu(e.clientX, e.clientY, [...(hit ? [{ label: 'セルを編集', key: 'Enter', run: () => startEdit() }, '-'] : []), ...rowMenu(r), '-', ...columnMenu(S.sel.c).slice(0, 4)]);
 });
 document.addEventListener('mousedown', (e) => { if (!e.target.closest('#ctx')) hideMenu(); });
 
@@ -797,14 +865,16 @@ function csvLine(values, delim) {
   return values.map((v) => (v.includes(delim) || v.includes('"') || v.includes('\n') || v.includes('\r') ? `"${v.replace(/"/g, '""')}"` : v)).join(delim);
 }
 /** 全体を少しずつ文字に組み立てて渡す。大きなファイルでも一度に大きな文字列を作らない */
+/** 保存する列。ふだんは隠した列も含めた元のデータ(JSON から取り出した列は除く)。「表示どおりに保存」なら表示している列だけ */
+const saveCols = () => (S.saveView ? S.view.slice() : S.list.filter((p) => !S.cols[p].json));
 async function writeCsv(write) {
-  const { delim, eol } = S, n = nCols(), CH = 5000;
+  const { delim, eol } = S, cols = saveCols(), n = cols.length, CH = 5000;
   if (S.enc === 'utf-8-bom') await write(new Uint8Array([0xEF, 0xBB, 0xBF]));
-  if (S.header) await write(encodeText(csvLine(S.order.map((p) => S.cols[p].name), delim) + eol, S.enc));
+  if (S.header) await write(encodeText(csvLine(cols.map((p) => S.cols[p].name), delim) + eol, S.enc));
   for (let i = 0; i < S.rows.length; i += CH) {
     let s = '';
     const end = Math.min(S.rows.length, i + CH);
-    for (let r = i; r < end; r++) { const vals = new Array(n); for (let c = 0; c < n; c++) vals[c] = val(r, c); s += csvLine(vals, delim) + eol; }
+    for (let r = i; r < end; r++) { const vals = new Array(n); for (let c = 0; c < n; c++) vals[c] = cellP(r, cols[c]); s += csvLine(vals, delim) + eol; }
     await write(encodeText(s, S.enc));
     progress('保存しています…', end / S.rows.length, `${end.toLocaleString()} / ${S.rows.length.toLocaleString()} 行`);
     await tick();
@@ -813,8 +883,9 @@ async function writeCsv(write) {
 /** Shift_JIS で保存するとき、表せない文字があれば確かめる。続けるなら true */
 async function checkEncoding() {
   if (S.enc !== 'shift_jis') return true;
-  let bad = unmappable(S.header ? S.order.map((p) => S.cols[p].name).join('') : '');
-  for (let r = 0; r < S.rows.length && bad.length < 5; r++) for (let c = 0; c < nCols() && bad.length < 5; c++) { const v = val(r, c); if (/[^\x00-\x7F]/.test(v)) bad = [...new Set([...bad, ...unmappable(v)])]; }
+  const cols = saveCols();
+  let bad = unmappable(S.header ? cols.map((p) => S.cols[p].name).join('') : '');
+  for (let r = 0; r < S.rows.length && bad.length < 5; r++) for (let c = 0; c < cols.length && bad.length < 5; c++) { const v = cellP(r, cols[c]); if (/[^\x00-\x7F]/.test(v)) bad = [...new Set([...bad, ...unmappable(v)])]; }
   if (!bad.length) return true;
   const r = await dialog('Shift_JIS で表せない文字があります', `「${bad.slice(0, 5).join(' ')}」などの文字は Shift_JIS で保存できません。`, [{ label: 'キャンセル', value: null }, { label: '? に置き換えて保存', value: 'replace' }, { label: 'UTF-8 で保存', value: 'utf8', primary: true }]);
   if (r === 'utf8') { S.enc = 'utf-8-bom'; $('#encSel').value = S.enc; return true; }
@@ -918,7 +989,7 @@ async function mergeRows(files) {
     });
   }
   // いまの列と名前で合わせる。まず完全一致、次に表記の違いを無視して一致。1つの列には1つだけ合わせる
-  const used = new Set(), cur = S.order.map((p) => ({ p, name: S.cols[p].name }));
+  const real = S.list.filter((p) => !S.cols[p].json), used = new Set(), cur = real.map((p) => ({ p, name: S.cols[p].name }));
   for (const how of ['same', 'like']) for (const c of srcCols) {
     if (c.target != null) continue;
     const hit = cur.find((x) => !used.has(x.p) && (how === 'same' ? c.names.includes(x.name) : normName(x.name) === c.norm && c.norm !== ''));
@@ -938,7 +1009,7 @@ async function mergeRows(files) {
     for (const c of srcCols) {
       const tr = el('tr'), sel = el('select');
       sel.append(new Option('＋ 新しい列として追加', 'new'), new Option('取り込まない', 'skip'));
-      S.order.forEach((p, i) => sel.append(new Option(`${i + 1}: ${S.cols[p].name || '(名前なし)'}`, String(p))));
+      real.forEach((p, i) => sel.append(new Option(`${i + 1}: ${S.cols[p].name || '(名前なし)'}`, String(p))));
       sel.value = String(c.target);
       sel.onchange = () => {
         const v = sel.value === 'new' || sel.value === 'skip' ? sel.value : +sel.value;
@@ -954,7 +1025,7 @@ async function mergeRows(files) {
       tb.append(tr);
     }
     const targets = new Set(srcCols.map((c) => c.target));
-    const empty = S.order.filter((p) => !targets.has(p)).map((p) => S.cols[p].name || '(名前なし)');
+    const empty = real.filter((p) => !targets.has(p)).map((p) => S.cols[p].name || '(名前なし)');
     note.textContent = empty.length ? `取り込むファイルにない列(追加する行では空になります): ${empty.slice(0, 20).join('、')}${empty.length > 20 ? ` ほか ${empty.length - 20} 列` : ''}` : 'いまの列は、すべて取り込むファイルの列と対応しています';
   };
   const note = el('div', 'jx-note');
@@ -977,8 +1048,8 @@ async function mergeRows(files) {
   if (fileChk.checked) { S.cols.push({ name: 'ファイル名', w: 140 }); fileCol = S.cols.length - 1; newCols.push(fileCol); }
   const width = S.cols.length;
   // 行を作る。重複を除くときは、合わせたあとの全部の列の値で比べる
-  const order = [...S.order, ...newCols];
-  const keyOf = (row) => { let k = ''; for (const p of order) k += (row[p] == null ? '' : row[p]) + '\u0001'; return k; };
+  const order = [...S.list, ...newCols], keyCols = order.filter((p) => !S.cols[p].json);
+  const keyOf = (row) => { let k = ''; for (const p of keyCols) k += (row[p] == null ? '' : row[p]) + '\u0001'; return k; };
   const seen = dedupChk.checked ? new Set(S.rows.map(keyOf)) : null;
   const added = [];
   let dup = 0, last = performance.now(), done = 0;
@@ -998,17 +1069,17 @@ async function mergeRows(files) {
     S.cols[p].w = Math.round(Math.max(64, Math.min(320, m * 8 + 22)));
   }
   if (!added.length && !newCols.length) { toast(`追加する行はありません(同じ内容の行 ${dup.toLocaleString()} 行を除きました)`); return; }
-  const start = S.rows.length, prevOrder = S.order.slice();
+  const start = S.rows.length, prevOrder = S.list.slice();
   apply({
-    redo: () => { for (let i = 0; i < added.length; i += 10000) S.rows.push(...added.slice(i, i + 10000)); S.order = order.slice(); S.sel.r = Math.min(start, S.rows.length - 1); },
-    undo: () => { S.rows.length = start; S.order = prevOrder.slice(); S.sel.r = Math.min(S.sel.r, S.rows.length - 1); S.sel.c = Math.min(S.sel.c, S.order.length - 1); },
+    redo: () => { for (let i = 0; i < added.length; i += 10000) S.rows.push(...added.slice(i, i + 10000)); S.list = order.slice(); syncView(); S.sel.r = Math.min(start, S.rows.length - 1); },
+    undo: () => { S.rows.length = start; S.list = prevOrder.slice(); syncView(); S.sel.r = Math.min(S.sel.r, S.rows.length - 1); S.sel.c = Math.min(S.sel.c, S.view.length - 1); },
   });
   reveal(S.sel.r, S.sel.c); render();
   toast(`${added.length.toLocaleString()} 行を追加しました` + (newCols.length ? `(新しい列 ${newCols.length} 列)` : '') + (dup ? `。同じ内容の ${dup.toLocaleString()} 行は除きました` : ''));
 }
 
-/* ---------- JSON を列に展開 ----------
-   セルに入っている JSON のオブジェクトを読み、選んだキーを新しい列にする。
+/* ---------- JSON の中の項目 ----------
+   セルに入っている JSON のオブジェクトの項目を、列として表示する(元の列から取り出して見せるだけで、データは持たない)。
    大きな数(12345678901234567890 など)は丸めずに元の書き方のまま取り出す */
 const RAW_JSON = typeof JSON.rawJSON === 'function' && typeof JSON.isRawJSON === 'function';
 const isRaw = (v) => RAW_JSON && JSON.isRawJSON(v);
@@ -1027,130 +1098,76 @@ function jsonCell(v) {
   if (typeof v === 'object') return JSON.stringify(v);
   return String(v);
 }
-/** オブジェクトの値を、キーの道筋(配列)ごとに fn に渡す。nested なら入れ子のオブジェクトの中まで分ける */
-function jsonLeaves(obj, nested, fn, path = []) {
-  for (const k of Object.keys(obj)) {
-    const v = obj[k], p = [...path, k];
-    if (nested && isObj(v) && Object.keys(v).length && p.length < 10) jsonLeaves(v, nested, fn, p); else fn(p, v);
-  }
-}
 const pathGet = (obj, path) => { let v = obj; for (const k of path) { if (!isObj(v) || !Object.prototype.hasOwnProperty.call(v, k)) return undefined; v = v[k]; } return v; };
-/** 列の全行を調べ、出てきたキーを出てきた順に数える */
-async function scanJson(c) {
-  const top = new Map(), deep = new Map();
-  let objs = 0, bad = 0, empty = 0, last = performance.now();
-  const add = (m, path, v) => { const id = JSON.stringify(path); let x = m.get(id); if (x) x.n++; else m.set(id, x = { path, n: 1, filled: false }); if (v != null) x.filled = true; };
-  for (let r = 0; r < S.rows.length; r++) {
-    const v = val(r, c);
-    if (!v.trim()) { empty++; continue; }
-    const o = cellJson(v);
-    if (!o) { bad++; continue; }
-    objs++;
-    jsonLeaves(o, false, (p) => add(top, p));
-    jsonLeaves(o, true, (p, x) => add(deep, p, x));
-    if ((r & 4095) === 0 && performance.now() - last > 80) { progress('JSON を調べています…', r / S.rows.length, `${r.toLocaleString()} 行`); await tick(); last = performance.now(); }
-  }
-  // 入れ子を分けるとき、ほかの行ではオブジェクトで、この行では null だけのキー(例: addr が null)は列にしない
-  const ids = [...deep.keys()], parent = (k) => ids.some((id) => id.length > k.length && id.startsWith(k.slice(0, -1) + ','));
-  return { top: [...top.values()], deep: [...deep.entries()].filter(([id, k]) => k.filled || !parent(id)).map(([, k]) => k), objs, bad, empty };
+const jsonCache = new Map();
+/** JSON の文字から、path の値をセルの文字として取り出す。同じ文字は読み直さない */
+function jsonPick(s, path) {
+  if (s == null || s === '') return '';
+  let o = jsonCache.get(s);
+  if (o === undefined) { o = cellJson(s) || null; if (jsonCache.size > 5000) jsonCache.clear(); jsonCache.set(s, o); }
+  return o ? jsonCell(pathGet(o, path)) : '';
 }
-/** 選んだ列の JSON を、新しい列に分ける */
-async function expandJson(c) {
-  endEdit(true);
-  if (!S.rows.length) return;
-  const src = S.order[c], srcName = S.cols[src].name || `${c + 1} 列目`;
-  let info;
-  try { info = await scanJson(c); } finally { progress(null); }
-  if (!info.objs) { toast(`「${srcName}」の列に JSON のオブジェクト({ … })が見つかりません`, true); return; }
-  // 設定のダイアログ
-  const body = el('div', 'jx');
-  body.append(el('div', 'jx-note', `${info.objs.toLocaleString()} 行が JSON のオブジェクトです` + (info.bad ? `(JSON として読めない値が ${info.bad.toLocaleString()} 行あり、その行の新しい列は空になります)` : '') + (info.empty ? `。空の行は ${info.empty.toLocaleString()} 行です` : '')));
-  const opts = el('div', 'jx-opts');
-  const chk = (label, on) => { const l = el('label'), x = el('input'); x.type = 'checkbox'; x.checked = on; l.append(x, el('span', '', label)); opts.append(l); return x; };
-  const nestedChk = chk('入れ子のオブジェクトも列に分ける(キーは「親.子」)', false);
-  const keepChk = chk('元の列を残す', true);
-  const prefixChk = chk(`列名の前に「${srcName}.」を付ける`, false);
-  body.append(opts);
-  const bar = el('div', 'jx-bar'), count = el('span'), all = el('button', 'btn', 'すべて選ぶ'), none = el('button', 'btn', 'すべて外す');
-  all.type = none.type = 'button';
-  bar.append(count, all, none);
-  const list = el('div', 'jx-keys');
-  body.append(bar, list);
-  const picked = { top: new Set(info.top.map((k) => JSON.stringify(k.path))), deep: new Set(info.deep.map((k) => JSON.stringify(k.path))) };
-  const LIMIT = 1000;
-  const drawKeys = () => {
-    const mode = nestedChk.checked ? 'deep' : 'top', keys = info[mode], set = picked[mode];
-    list.replaceChildren();
-    for (const k of keys.slice(0, LIMIT)) {
-      const id = JSON.stringify(k.path), l = el('label'), x = el('input');
-      x.type = 'checkbox'; x.checked = set.has(id);
-      x.onchange = () => { if (x.checked) set.add(id); else set.delete(id); drawCount(); };
-      l.append(x, el('span', 'k', k.path.join('.')), el('span', 'n', `${k.n.toLocaleString()} 件`));
-      l.title = k.path.join('.');
-      list.append(l);
-    }
-    if (keys.length > LIMIT) list.append(el('div', 'jx-note', `キーが多いため、最初の ${LIMIT} 個だけを表示しています`));
-    drawCount();
-  };
-  const drawCount = () => { const mode = nestedChk.checked ? 'deep' : 'top'; count.textContent = `キー ${info[mode].length} 個のうち ${info[mode].filter((k) => picked[mode].has(JSON.stringify(k.path))).length} 個を列にします`; };
-  nestedChk.onchange = drawKeys;
-  all.onclick = () => { const mode = nestedChk.checked ? 'deep' : 'top'; info[mode].slice(0, LIMIT).forEach((k) => picked[mode].add(JSON.stringify(k.path))); drawKeys(); };
-  none.onclick = () => { picked[nestedChk.checked ? 'deep' : 'top'].clear(); drawKeys(); };
-  drawKeys();
-  const go = await dialog(`「${srcName}」の JSON を列に変換`, body, [{ label: 'キャンセル', value: null }, { label: '列に変換', value: 'ok', primary: true }]);
-  grid.focus();
-  if (go !== 'ok') return;
-  const mode = nestedChk.checked ? 'deep' : 'top', keys = info[mode].filter((k) => picked[mode].has(JSON.stringify(k.path))).slice(0, LIMIT);
-  if (!keys.length) { toast('列にするキーを選んでください', true); return; }
-  // 新しい列に値を書く。列はまだ並びに入れないので、元に戻すときは並びを戻すだけでよい
-  const nested = nestedChk.checked, ps = keys.map((k) => {
-    S.cols.push({ name: (prefixChk.checked ? `${srcName}.` : '') + k.path.join('.'), w: 0 });
-    return S.cols.length - 1;
-  });
+/** 列に JSON のオブジェクトが入っているか(先頭のほうの値で調べる) */
+const looksCache = new Map();
+function looksJson(p) {
+  if (S.cols[p].json) return false;
+  const hit = looksCache.get(p);
+  if (hit && hit.hist === S.hist) return hit.yes;
+  let yes = false, seen = 0;
+  for (let r = 0; r < S.rows.length && r < 5000 && seen < 300 && !yes; r++) {
+    const v = S.rows[r][p];
+    if (v == null || v === '') continue;
+    seen++;
+    if (cellJson(v)) yes = true;
+  }
+  looksCache.set(p, { hist: S.hist, yes });
+  return yes;
+}
+/** 列の全行の JSON を調べ、キー(入れ子も含む)を出てきた順に数える */
+const keysCache = new Map();
+async function jsonKeys(p) {
+  const hit = keysCache.get(p);
+  if (hit && hit.hist === S.hist) return hit.keys;
+  const m = new Map();
   let last = performance.now();
+  const walk = (o, path) => {
+    for (const k of Object.keys(o)) {
+      const v = o[k], kp = [...path, k], id = JSON.stringify(kp);
+      let x = m.get(id);
+      if (!x) m.set(id, x = { path: kp, id, n: 0, obj: false });
+      x.n++;
+      if (isObj(v) && Object.keys(v).length && kp.length < 10) { x.obj = true; walk(v, kp); }
+    }
+  };
   try {
     for (let r = 0; r < S.rows.length; r++) {
-      const v = val(r, c), o = v.trim() ? cellJson(v) : undefined, row = S.rows[r];
-      while (row.length < S.cols.length) row.push('');
-      if (o) keys.forEach((k, i) => { const x = nested ? pathGet(o, k.path) : o[k.path[0]]; row[ps[i]] = nested && isObj(x) && Object.keys(x).length ? '' : jsonCell(x); }); // 分けたオブジェクトは子の列に入る
-      if ((r & 4095) === 0 && performance.now() - last > 80) { progress('列に変換しています…', r / S.rows.length, `${r.toLocaleString()} 行`); await tick(); last = performance.now(); }
+      const v = S.rows[r][p];
+      if (v != null && v !== '') { const o = cellJson(v); if (o) walk(o, []); }
+      if ((r & 4095) === 0 && performance.now() - last > 80) { progress('JSON の項目を調べています…', r / S.rows.length, `${r.toLocaleString()} 行`); await tick(); last = performance.now(); }
     }
   } finally { progress(null); }
-  // 幅は見出しと先頭の値から決める
-  for (const p of ps) {
-    let m = S.cols[p].name.length + 2;
-    for (let r = 0; r < Math.min(200, S.rows.length); r++) m = Math.max(m, Math.min(40, (S.rows[r][p] || '').length));
-    S.cols[p].w = Math.round(Math.max(64, Math.min(320, m * 8 + 22)));
-  }
-  const next = [...S.order.slice(0, c + 1), ...ps, ...S.order.slice(c + 1)].filter((p) => keepChk.checked || p !== src);
-  setOrder(next);
-  const first = S.order.indexOf(ps[0]);
-  S.sel.c = first; S.colSel = first; reveal(S.sel.r, first); render(); status();
-  toast(`${ps.length} 列を追加しました` + (info.bad ? `(読めない値の ${info.bad.toLocaleString()} 行は空です)` : ''));
+  const keys = [...m.values()];
+  keysCache.set(p, { hist: S.hist, keys });
+  return keys;
 }
 
 /* ---------- 列の一覧 ----------
-   いまの列の番号と名前を並べ、ドラッグやボタンで順番を入れ替える。選んだ列(picked)は元の列番号で覚える */
-const CP = { picked: new Set(), anchor: null };
+   すべての列(隠した列も含む)の番号と名前を並べる。チェックで表示と非表示を切り替え、ドラッグやボタンで順番を入れ替える。
+   JSON が入っている列は ▶ で中の項目を開き、チェックした項目を列として表示する。選んだ列(picked)は元の列番号で覚える */
+const CP = { picked: new Set(), anchor: null, cursor: null, open: new Set() };
 const cpList = $('#cpList');
 const cpOpen = () => !$('#colPanel').hidden;
 /** 列の並び全体を置き換える(1回の操作として元に戻せる) */
-function setOrder(next) {
-  const prev = S.order.slice(), cur = S.order[S.sel.c];
-  if (prev.join() === next.join()) return false;
-  const set = (o) => { S.order = o.slice(); S.sel.c = Math.max(0, S.order.indexOf(cur)); S.colSel = null; };
-  apply({ redo: () => set(next), undo: () => set(prev) });
-  return true;
-}
+function setOrder(next) { return listOp(next, S.view[S.sel.c], false); }
 /** 選んだ列を、残りの列の並びの at 番目(0 始まり)にまとめて入れる */
 function placePicked(at) {
-  const picked = S.order.filter((p) => CP.picked.has(p)), rest = S.order.filter((p) => !CP.picked.has(p));
+  const picked = S.list.filter((p) => CP.picked.has(p)), rest = S.list.filter((p) => !CP.picked.has(p));
   at = Math.max(0, Math.min(rest.length, at));
   return setOrder([...rest.slice(0, at), ...picked, ...rest.slice(at)]);
 }
 function movePicked(how) {
   if (!CP.picked.size) { toast('移す列を選んでください', true); return; }
-  const o = S.order.slice();
+  const o = S.list.slice();
   if (how === 'top') placePicked(0);
   else if (how === 'bottom') placePicked(o.length);
   else if (how === 'up') { for (let i = 1; i < o.length; i++) if (CP.picked.has(o[i]) && !CP.picked.has(o[i - 1])) [o[i - 1], o[i]] = [o[i], o[i - 1]]; setOrder(o); }
@@ -1158,52 +1175,108 @@ function movePicked(how) {
   revealPicked();
 }
 function revealPicked() {
-  const first = S.order.findIndex((p) => CP.picked.has(p));
-  if (first < 0) return;
-  const item = cpList.querySelector(`[data-p="${S.order[first]}"]`);
+  const first = S.list.find((p) => CP.picked.has(p));
+  if (first == null) return;
+  const item = cpList.querySelector(`.cl[data-p="${first}"]`);
   if (item) item.scrollIntoView({ block: 'nearest' });
+}
+/** JSON の項目 path を、元の列 src から取り出す列。並びに入っていなければ null */
+const jsonColOf = (src, id, inList = true) => (inList ? S.list : S.cols.map((_, i) => i)).find((x) => S.cols[x].json && S.cols[x].json.src === src && JSON.stringify(S.cols[x].json.path) === id) ?? null;
+/** JSON の項目を列として表示する / やめる */
+function toggleJsonKey(src, path, on) {
+  const id = JSON.stringify(path);
+  let v = jsonColOf(src, id);
+  if (!on) { if (v != null) listOp(S.list.filter((x) => x !== v), S.view[S.sel.c], false); return; }
+  if (v != null) { setHidden([v], false); return; }
+  v = jsonColOf(src, id, false); // 前に作った列があれば使い直す
+  if (v == null) {
+    S.cols.push({ name: `${S.cols[src].name}.${path.join('.')}`, w: 0, json: { src, path } });
+    v = S.cols.length - 1;
+    let m = S.cols[v].name.length + 2;
+    for (let r = 0; r < Math.min(200, S.rows.length); r++) m = Math.max(m, Math.min(40, cellP(r, v).length));
+    S.cols[v].w = Math.round(Math.max(64, Math.min(320, m * 8 + 22)));
+  }
+  S.cols[v].hidden = false;
+  // 元の列と、そのすぐ後ろに続く同じ元の列の JSON の列の、さらに後ろに入れる
+  const next = S.list.slice();
+  let i = next.indexOf(src);
+  if (i < 0) i = next.length - 1;
+  while (i + 1 < next.length && S.cols[next[i + 1]].json && S.cols[next[i + 1]].json.src === src) i++;
+  next.splice(i + 1, 0, v);
+  listOp(next, v, true);
+  reveal(S.sel.r, S.sel.c); render();
+}
+/** JSON の項目の行。開いている項目は、その中も続けて出す */
+function keyRows(src, keys, depth, parent) {
+  let h = '';
+  for (const k of keys) {
+    if (k.path.length !== depth + 1 || (parent && !k.id.startsWith(parent.slice(0, -1) + ','))) continue; // parent の直下の項目だけ
+    const v = jsonColOf(src, k.id), on = v != null && !S.cols[v].hidden, oid = `${src}|${k.id}`, open = CP.open.has(oid);
+    const name = k.path[k.path.length - 1];
+    h += `<label class="kl" style="padding-left:${30 + depth * 16}px" title="${esc(k.path.join('.'))}">`
+      + `<span class="tw${k.obj ? '' : ' none'}" data-tw="${esc(oid)}">${k.obj ? (open ? '▼' : '▶') : ''}</span>`
+      + `<input type="checkbox" class="kc" data-src="${src}" data-k="${esc(k.id)}"${on ? ' checked' : ''}>`
+      + `<span class="nm">${esc(name) || '(空のキー)'}</span><span class="org">${k.n.toLocaleString()} 件</span></label>`;
+    if (k.obj && open) h += keyRows(src, keys, depth + 1, k.id);
+  }
+  return h;
 }
 function renderCols() {
   if (!cpOpen()) return;
-  for (const p of [...CP.picked]) if (!S.order.includes(p)) CP.picked.delete(p); // 削除された列は外す
-  const q = $('#cpFilter').value.trim().toLowerCase(), cur = S.order[S.sel.c], top = cpList.scrollTop;
+  for (const p of [...CP.picked]) if (!S.list.includes(p)) CP.picked.delete(p); // 削除された列は外す
+  const q = $('#cpFilter').value.trim().toLowerCase(), cur = S.view[S.sel.c], top = cpList.scrollTop;
   let h = '';
-  S.order.forEach((p, i) => {
-    const name = S.cols[p].name;
+  S.list.forEach((p, i) => {
+    const col = S.cols[p], name = col.name;
     if (q && !name.toLowerCase().includes(q)) return;
-    h += `<div class="cl${CP.picked.has(p) ? ' picked' : ''}${p === cur ? ' cur' : ''}" data-p="${p}" data-i="${i}" role="option" aria-selected="${CP.picked.has(p)}"><span class="no">${i + 1}</span><span class="nm" title="${esc(name)}">${esc(name.replace(/\r\n|\r|\n/g, ' ↵ ')) || '(名前なし)'}</span>${p !== i ? `<span class="org" title="読み込んだときの列番号">元 ${p + 1}</span>` : ''}</div>`;
+    const json = !col.json && looksJson(p), open = json && CP.open.has(String(p));
+    h += `<div class="cl${CP.picked.has(p) ? ' picked' : ''}${p === cur ? ' cur' : ''}${col.hidden ? ' off' : ''}${col.json ? ' cj' : ''}" data-p="${p}" data-i="${i}" role="option" aria-selected="${CP.picked.has(p)}">`
+      + `<input type="checkbox" class="vis" data-vis="${p}" title="${col.json ? 'チェックを外すと、この列を消します' : '表示する / 隠す'}"${col.hidden ? '' : ' checked'}>`
+      + `<span class="no">${i + 1}</span>`
+      + `<span class="tw${json ? '' : ' none'}" data-tw="${p}" title="JSON の中の項目">${json ? (open ? '▼' : '▶') : ''}</span>`
+      + `<span class="nm" title="${esc(name)}">${esc(name.replace(/\r\n|\r|\n/g, ' ↵ ')) || '(名前なし)'}</span>`
+      + (col.json ? '<span class="org">JSON</span>' : p !== i ? `<span class="org" title="読み込んだときの列番号">元 ${p + 1}</span>` : '')
+      + '</div>';
+    if (open) {
+      const k = keysCache.get(p);
+      h += k ? (keyRows(p, k.keys, 0, null) || '<div class="kl none">項目がありません</div>') : '<div class="kl none">調べています…</div>';
+    }
   });
   cpList.innerHTML = h || '<div style="padding:10px;color:var(--muted)">該当する列はありません</div>';
   cpList.scrollTop = top;
-  $('#cpTo').max = nCols();
+  $('#cpTo').max = S.list.length;
+  $('#cpSaveView').checked = S.saveView;
 }
 function toggleCols(open = !cpOpen(), focus = true) {
   $('#colPanel').hidden = !open; $('#main').classList.toggle('cols-open', open); $('#colsBtn').classList.toggle('primary', open);
   store.set('cols', open ? '1' : '0');
-  if (open) { if (!CP.picked.size && nCols()) { CP.picked = new Set([S.order[S.sel.c]]); CP.anchor = S.order[S.sel.c]; } renderCols(); revealPicked(); if (focus) cpList.focus(); }
+  if (open) { if (!CP.picked.size && nCols()) { CP.picked = new Set([S.view[S.sel.c]]); CP.anchor = CP.cursor = S.view[S.sel.c]; } renderCols(); revealPicked(); if (focus) cpList.focus(); }
   renderSoon();
 }
+/** 表示している列なら、表でもその列へ移る */
+function gotoCol(p) { const c = S.view.indexOf(p); if (c >= 0) { S.sel.c = c; reveal(S.sel.r, c); } render(); status(); }
 /** 一覧のクリックで列を選ぶ。Shift で範囲、Ctrl(⌘)で追加と解除 */
 function pickCol(p, e) {
   const mod = isMac ? e.metaKey : e.ctrlKey;
-  if (e.shiftKey && CP.anchor != null && S.order.includes(CP.anchor)) {
-    const a = S.order.indexOf(CP.anchor), b = S.order.indexOf(p);
-    CP.picked = new Set(S.order.slice(Math.min(a, b), Math.max(a, b) + 1));
+  if (e.shiftKey && CP.anchor != null && S.list.includes(CP.anchor)) {
+    const a = S.list.indexOf(CP.anchor), b = S.list.indexOf(p);
+    CP.picked = new Set(S.list.slice(Math.min(a, b), Math.max(a, b) + 1));
   } else if (mod) { if (CP.picked.has(p)) CP.picked.delete(p); else CP.picked.add(p); CP.anchor = p; }
   else { CP.picked = new Set([p]); CP.anchor = p; }
-  const c = S.order.indexOf(p); // 表でもその列へ移る
-  S.sel.c = c; reveal(S.sel.r, c); render(); status();
+  CP.cursor = p;
+  gotoCol(p);
 }
 cpList.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('input, .tw, .kl')) return; // チェックと ▶ はクリックで扱う
   const item = e.target.closest('.cl');
   if (!item || e.button !== 0) return;
   e.preventDefault(); cpList.focus();
   const p = +item.dataset.p, y0 = e.clientY;
   // 一覧は選ぶたびに描き直すので、ダブルクリックは自分で判定する。ダブルクリックで列名を変える
-  if (CP.last && CP.last.p === p && e.timeStamp - CP.last.t < 400 && !e.shiftKey && !e.ctrlKey && !e.metaKey) { CP.last = null; askRename(S.order.indexOf(p)); return; }
+  if (CP.last && CP.last.p === p && e.timeStamp - CP.last.t < 400 && !e.shiftKey && !e.ctrlKey && !e.metaKey) { CP.last = null; askRenameP(p); return; }
   CP.last = { p, t: e.timeStamp };
   if (!CP.picked.has(p) || e.shiftKey || e.ctrlKey || e.metaKey) pickCol(p, e);
-  else { const c = S.order.indexOf(p); S.sel.c = c; reveal(S.sel.r, c); render(); status(); }
+  else { CP.cursor = p; gotoCol(p); }
   let mark = null, slot = null;
   const slotAt = (clientY) => { // カーソルの位置に近い、列と列の間
     const items = [...cpList.querySelectorAll('.cl')];
@@ -1223,28 +1296,57 @@ cpList.addEventListener('pointerdown', (e) => {
     window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up);
     if (!mark) return;
     mark.remove();
-    const before = S.order.slice(0, slot.i).filter((x) => CP.picked.has(x)).length; // 落とした位置より前にある、選んだ列の数
+    const before = S.list.slice(0, slot.i).filter((x) => CP.picked.has(x)).length; // 落とした位置より前にある、選んだ列の数
     if (!placePicked(slot.i - before)) renderCols();
   };
   window.addEventListener('pointermove', move); window.addEventListener('pointerup', up);
 });
+cpList.addEventListener('click', async (e) => {
+  const tw = e.target.closest('.tw');
+  if (tw && !tw.classList.contains('none')) { // ▶ で開く / 閉じる。列を開くときは JSON の項目を調べる
+    e.preventDefault();
+    const id = tw.dataset.tw;
+    if (CP.open.has(id)) { CP.open.delete(id); renderCols(); return; }
+    CP.open.add(id); renderCols();
+    if (!id.includes('|')) { await jsonKeys(+id); renderCols(); }
+    return;
+  }
+  const vis = e.target.closest('input.vis');
+  if (vis) {
+    const p = +vis.dataset.vis;
+    if (S.cols[p].json && !vis.checked) { listOp(S.list.filter((x) => x !== p), S.view[S.sel.c], false); return; }
+    // 選んでいる列のチェックなら、選んだ列をまとめて切り替える
+    const ps = CP.picked.has(p) ? S.list.filter((x) => CP.picked.has(x)) : [p];
+    if (!setHidden(ps, !vis.checked)) renderCols();
+    return;
+  }
+  const kc = e.target.closest('input.kc');
+  if (kc) toggleJsonKey(+kc.dataset.src, JSON.parse(kc.dataset.k), kc.checked);
+});
 cpList.addEventListener('keydown', (e) => {
+  if (e.target !== cpList) return;
   const mod = isMac ? e.metaKey : e.ctrlKey;
   if (e.altKey) {
     const how = { ArrowUp: 'up', ArrowDown: 'down', Home: 'top', End: 'bottom' }[e.key];
     if (how) { e.preventDefault(); movePicked(how); }
     return;
   }
-  if (mod && e.code === 'KeyA') { e.preventDefault(); CP.picked = new Set(S.order); renderCols(); return; }
+  if (mod && e.code === 'KeyA') { e.preventDefault(); CP.picked = new Set(S.list); renderCols(); return; }
+  if (e.key === ' ') { // 選んだ列の表示と非表示を切り替える
+    e.preventDefault();
+    const ps = S.list.filter((p) => CP.picked.has(p));
+    if (ps.length) setHidden(ps, ps.some((p) => !S.cols[p].hidden));
+    return;
+  }
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { // 選ぶ列を変える(Shift で広げる)
     e.preventDefault();
     const shown = [...cpList.querySelectorAll('.cl')].map((x) => +x.dataset.p);
     if (!shown.length) return;
-    const k = shown.indexOf(S.order[S.sel.c]), next = shown[Math.max(0, Math.min(shown.length - 1, (k < 0 ? 0 : k) + (e.key === 'ArrowUp' ? -1 : 1)))];
+    const k = shown.indexOf(CP.cursor ?? S.view[S.sel.c]), next = shown[Math.max(0, Math.min(shown.length - 1, (k < 0 ? 0 : k) + (e.key === 'ArrowUp' ? -1 : 1)))];
     const anchor = CP.anchor;
     pickCol(next, { shiftKey: e.shiftKey, ctrlKey: false, metaKey: false });
-    if (!e.shiftKey) CP.anchor = next; else CP.anchor = anchor;
-    revealPicked(); cpList.querySelector(`[data-p="${next}"]`)?.scrollIntoView({ block: 'nearest' });
+    if (e.shiftKey) CP.anchor = anchor;
+    cpList.querySelector(`.cl[data-p="${next}"]`)?.scrollIntoView({ block: 'nearest' });
     return;
   }
   if (e.key === 'Escape') { e.preventDefault(); toggleCols(false); grid.focus(); }
@@ -1254,16 +1356,33 @@ const moveTo = () => {
   const n = parseInt($('#cpTo').value, 10);
   if (!CP.picked.size) { toast('移す列を選んでください', true); return; }
   if (!(n >= 1)) { toast('移す先の番号を入れてください', true); return; }
-  placePicked(Math.min(n, nCols()) - 1); revealPicked();
+  placePicked(Math.min(n, S.list.length) - 1); revealPicked();
 };
 $('#cpToBtn').onclick = moveTo;
 $('#cpTo').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); moveTo(); } });
-$('#cpReset').onclick = () => { if (!setOrder(S.order.slice().sort((a, b) => a - b))) toast('すでに元の順です'); };
+// 元の順: 読み込んだときの順に並べ、JSON の列は元の列のすぐ後ろに置く
+$('#cpReset').onclick = () => {
+  const real = S.list.filter((p) => !S.cols[p].json).sort((a, b) => a - b), json = S.list.filter((p) => S.cols[p].json);
+  const next = real.flatMap((p) => [p, ...json.filter((v) => S.cols[v].json.src === p)]);
+  next.push(...json.filter((v) => !next.includes(v)));
+  if (!setOrder(next)) toast('すでに元の順です');
+};
+$('#cpShowAll').onclick = () => { if (!setHidden(S.list.slice(), false)) toast('すべての列を表示しています'); };
+$('#cpOnly').onclick = () => {
+  const ps = S.list.filter((p) => CP.picked.has(p));
+  if (!ps.length) { toast('表示する列を選んでください', true); return; }
+  const set = new Set(ps), cur = S.view[S.sel.c], before = S.list.map((p) => !!S.cols[p].hidden);
+  if (S.list.every((p) => !!S.cols[p].hidden === !set.has(p))) return;
+  const assign = (h) => { S.list.forEach((p, i) => { S.cols[p].hidden = h[i]; }); syncView(); const c = S.view.indexOf(cur); S.sel.c = c >= 0 ? c : 0; S.colSel = null; };
+  const after = S.list.map((p) => !set.has(p)), list = S.list.slice();
+  apply({ redo: () => { S.list = list.slice(); assign(after); }, undo: () => { S.list = list.slice(); assign(before); } });
+};
+$('#cpSaveView').onchange = () => { S.saveView = $('#cpSaveView').checked; };
 $('#cpFilter').addEventListener('input', renderCols);
 $('#cpClose').onclick = () => { toggleCols(false); grid.focus(); };
 $('#colsBtn').onclick = () => toggleCols();
 $('#mergeBtn').onclick = () => mergeRows();
-$('#cpHint').textContent = `ドラッグで並べ替え。Shift / ${MOD} で複数選べます。Alt+↑↓ でも移せます`;
+$('#cpHint').textContent = `チェックで表示と非表示、▶ で JSON の中の項目。ドラッグで並べ替え、Shift / ${MOD} で複数選べます`;
 
 /* ---------- ボタンと起動 ---------- */
 $('#openBtn').onclick = openFile;
@@ -1276,7 +1395,7 @@ $('#addColBtn').onclick = () => insertColumn(nCols() ? S.sel.c + 1 : 0);
 $('#fileInput').onchange = async (e) => { const f = e.target.files[0]; if (f) await load(f, null); };
 $('#helpBtn').onclick = () => {
   const t = el('table', 'keys');
-  for (const [a, b] of [['開く / 上書き保存 / 名前を付けて保存', `${MOD}+O / ${MOD}+S / ${MOD}+Shift+S`], ['セルの編集', 'ダブルクリック / Enter / F2 / 文字を打つ'], ['編集の確定 / 取り消し', 'Enter・Tab / Esc'], ['セル内の改行', 'Alt+Enter / Shift+Enter'], ['移動', '矢印キー / Tab / PageUp・PageDown'], ['端へ移動', `${MOD}+矢印キー / Home・End`], ['列の並べ替え', `見出しをドラッグ / ${MOD}+Shift+←→ / 「列の一覧」`], ['列の一覧で並べ替え', 'ドラッグ / Alt+↑↓ / Alt+Home・End'], ['列の幅', '見出しの右端をドラッグ'], ['行・列の追加と削除', '右クリック'], ['JSON を列に変換', '見出しかセルを右クリック'], ['行のマージ', '「行をマージ」(列名で合わせて末尾に追加)'], ['値を消す', 'Delete'], ['コピー / 切り取り / 貼り付け', `${MOD}+C / ${MOD}+X / ${MOD}+V`], ['検索', `${MOD}+F(Enter で次、Shift+Enter で前)`], ['元に戻す / やり直す', `${MOD}+Z / ${MOD}+Shift+Z`]]) {
+  for (const [a, b] of [['開く / 上書き保存 / 名前を付けて保存', `${MOD}+O / ${MOD}+S / ${MOD}+Shift+S`], ['セルの編集', 'ダブルクリック / Enter / F2 / 文字を打つ'], ['編集の確定 / 取り消し', 'Enter・Tab / Esc'], ['セル内の改行', 'Alt+Enter / Shift+Enter'], ['移動', '矢印キー / Tab / PageUp・PageDown'], ['端へ移動', `${MOD}+矢印キー / Home・End`], ['列の並べ替え', `見出しをドラッグ / ${MOD}+Shift+←→ / 「列の一覧」`], ['列の一覧で並べ替え', 'ドラッグ / Alt+↑↓ / Alt+Home・End'], ['列の表示と非表示', '「列の一覧」のチェック / Space / 見出しの右クリック'], ['JSON の中の項目を列に表示', '「列の一覧」で ▶ を開いてチェック'], ['列の幅', '見出しの右端をドラッグ'], ['行・列の追加と削除', '右クリック'], ['行のマージ', '「行をマージ」(列名で合わせて末尾に追加)'], ['値を消す', 'Delete'], ['コピー / 切り取り / 貼り付け', `${MOD}+C / ${MOD}+X / ${MOD}+V`], ['検索', `${MOD}+F(Enter で次、Shift+Enter で前)`], ['元に戻す / やり直す', `${MOD}+Z / ${MOD}+Shift+Z`]]) {
     const tr = el('tr'); tr.append(el('td', '', a)); const td = el('td'); td.append(el('kbd', '', b)); tr.append(td); t.append(tr);
   }
   dialog('操作の一覧', t, [{ label: '閉じる', value: null, primary: true }]);
