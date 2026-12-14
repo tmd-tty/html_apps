@@ -237,11 +237,15 @@ function cellP(r, p) {
   if (!row) return '';
   const col = S.cols[p];
   if (col && col.json) return jsonPick(row[col.json.src], col.json.path);
+  if (col && col.file) return row.src || '';
   const v = row[p];
   return v == null ? '' : v;
 }
 const val = (r, c) => cellP(r, S.view[c]);
 const isJsonCol = (c) => !!(S.cols[S.view[c]] && S.cols[S.view[c]].json);
+/** ファイルのデータを持つ列か(JSON から取り出した列と、ファイル名の列は違う) */
+const isReal = (p) => !S.cols[p].json && !S.cols[p].file;
+const FILE_COL = 'ファイル名';
 function syncView() { S.view = S.list.filter((p) => !S.cols[p].hidden); }
 const isDirty = () => S.hist !== S.savedAt;
 
@@ -385,7 +389,7 @@ async function parseFile(file, enc, delim) {
   const decoder = new TextDecoder(enc === 'shift_jis' ? 'shift_jis' : 'utf-8'); // BOM は TextDecoder が取り除く
   if (!delim) delim = detectDelim(decoder.decode(head.subarray(0, 20000), { stream: false }), file.name);
   const rows = [];
-  const reader = csvReader(delim, (r) => rows.push(r));
+  const reader = csvReader(delim, (r) => { r.src = file.name; rows.push(r); }); // 行ごとに、どのファイルの行かを覚える
   const dec = new TextDecoder(enc === 'shift_jis' ? 'shift_jis' : 'utf-8');
   const stream = file.stream().getReader();
   let read = 0, last = 0;
@@ -432,9 +436,11 @@ async function load(file, handle, enc, delim) {
     Object.assign(S, { file, handle, name: file.name, rows: r.rows, enc: r.enc, delim: r.delim, eol: r.eol, header: true, past: [], future: [], savedAt: 0, hist: 0, base: 0, sel: { r: 0, c: 0 }, colSel: null, hit: null });
     const names = S.header && S.rows.length ? S.rows.shift() : [];
     S.cols = Array.from({ length: w }, (_, i) => ({ name: names[i] != null ? names[i] : `列${i + 1}`, w: 0 }));
-    S.list = S.cols.map((_, i) => i); syncView(); S.saveView = false;
     jsonCache.clear(); looksCache.clear(); keysCache.clear(); CP.open = new Set();
     autoWidths();
+    // いちばん左に、行を読み込んだファイルの名前の列を置く(行のマージで足した行は、そのファイルの名前になる)
+    S.cols.push({ name: FILE_COL, w: Math.round(Math.max(90, Math.min(260, file.name.length * 8 + 30))), file: true });
+    S.list = [S.cols.length - 1, ...S.cols.slice(0, -1).map((_, i) => i)]; syncView(); S.saveView = false;
     CP.picked = new Set(); CP.anchor = null;
     $('#grid').scrollTop = 0; $('#grid').scrollLeft = 0;
     show();
@@ -487,8 +493,9 @@ function render() {
   let h = `<div class="hr" style="width:${tw}px"><div class="rn" style="width:${rn}px"></div>`;
   for (let c = 0; c < n; c++) {
     const name = S.cols[S.view[c]].name;
-    const js = S.cols[S.view[c]].json, tip = js ? `${name}(「${S.cols[js.src].name}」の JSON から取り出した列。編集はできません)` : `${name}(ドラッグで並べ替え、右クリックでメニュー)`;
-    h += `<div class="h${S.colSel === c ? ' sel' : ''}${js ? ' hj' : ''}" data-h="${c}" style="width:${widths[c]}px" title="${esc(tip)}">${cellHtml(name) || '&nbsp;'}<div class="rs" data-rs="${c}"></div></div>`;
+    const col = S.cols[S.view[c]], js = col.json;
+    const tip = js ? `${name}(「${S.cols[js.src].name}」の JSON から取り出した列。編集はできません)` : col.file ? `${name}(行を読み込んだファイルの名前。編集はできません)` : `${name}(ドラッグで並べ替え、右クリックでメニュー)`;
+    h += `<div class="h${S.colSel === c ? ' sel' : ''}${js || col.file ? ' hj' : ''}" data-h="${c}" style="width:${widths[c]}px" title="${esc(tip)}">${cellHtml(name) || '&nbsp;'}<div class="rs" data-rs="${c}"></div></div>`;
   }
   h += '</div>';
   for (let k = 0; k < count; k++) {
@@ -550,8 +557,9 @@ function apply(op) {
 function undo() { const op = S.past.pop(); if (!op) return; op.undo(); S.future.push(op); S.hist = S.past.length ? S.past[S.past.length - 1].at : S.base; render(); status(); }
 function redo() { const op = S.future.pop(); if (!op) return; op.redo(); S.past.push(op); S.hist = op.at; render(); status(); }
 const setCell = (r, c, v) => { const p = S.view[c]; const row = S.rows[r]; while (row.length <= p) row.push(''); row[p] = v; };
-/** JSON から取り出した列は編集できないので、知らせる。編集できない列なら true */
+/** JSON から取り出した列とファイル名の列は編集できないので、知らせる。編集できない列なら true */
 function jsonReadOnly(c) {
+  if (S.cols[S.view[c]] && S.cols[S.view[c]].file) { toast('ファイル名の列は編集できません', true); return true; }
   if (!isJsonCol(c)) return false;
   toast(`JSON から取り出した列は編集できません。元の列「${S.cols[S.cols[S.view[c]].json.src].name}」を編集してください`, true);
   return true;
@@ -587,7 +595,7 @@ function moveColumn(from, to) {
 }
 function insertColumn(at) {
   const p = S.cols.length;
-  S.cols.push({ name: `列${p + 1}`, w: 100 });
+  S.cols.push({ name: `列${S.cols.filter((_, i) => isReal(i)).length + 1}`, w: 100 }); // 番号はファイルの列だけで数える
   const next = S.list.slice(), v = S.view;
   const i = at < v.length ? next.indexOf(v[at]) : v.length ? next.indexOf(v[v.length - 1]) + 1 : next.length;
   next.splice(i, 0, p);
@@ -632,9 +640,10 @@ function deleteRow(r) {
 function setHeader(on) {
   if (on === S.header) return;
   const names = S.cols.map((c) => c.name);
-  const toHeader = () => { const first = S.rows.shift() || []; S.cols.forEach((c, i) => { if (!c.json) c.name = first[i] != null ? first[i] : ''; }); S.header = true; };
-  const toRow = () => { S.rows.unshift(S.cols.map((c) => (c.json ? '' : c.name))); S.cols.forEach((c, i) => { if (!c.json) c.name = `列${i + 1}`; }); S.header = false; };
-  apply(on ? { redo: toHeader, undo: () => { S.rows.unshift(S.cols.map((c) => (c.json ? '' : c.name))); S.cols.forEach((c, i) => { c.name = names[i]; }); S.header = false; } }
+  const headRow = () => { const r = S.cols.map((c, i) => (isReal(i) ? c.name : '')); r.src = S.file.name; return r; };
+  const toHeader = () => { const first = S.rows.shift() || []; S.cols.forEach((c, i) => { if (isReal(i)) c.name = first[i] != null ? first[i] : ''; }); S.header = true; };
+  const toRow = () => { S.rows.unshift(headRow()); S.cols.forEach((c, i) => { if (isReal(i)) c.name = `列${i + 1}`; }); S.header = false; };
+  apply(on ? { redo: toHeader, undo: () => { S.rows.unshift(headRow()); S.cols.forEach((c, i) => { c.name = names[i]; }); S.header = false; } }
     : { redo: toRow, undo: () => { S.rows.shift(); S.cols.forEach((c, i) => { c.name = names[i]; }); S.header = true; } });
   $('#headerChk').checked = S.header;
 }
@@ -865,8 +874,8 @@ function csvLine(values, delim) {
   return values.map((v) => (v.includes(delim) || v.includes('"') || v.includes('\n') || v.includes('\r') ? `"${v.replace(/"/g, '""')}"` : v)).join(delim);
 }
 /** 全体を少しずつ文字に組み立てて渡す。大きなファイルでも一度に大きな文字列を作らない */
-/** 保存する列。ふだんは隠した列も含めた元のデータ(JSON から取り出した列は除く)。「表示どおりに保存」なら表示している列だけ */
-const saveCols = () => (S.saveView ? S.view.slice() : S.list.filter((p) => !S.cols[p].json));
+/** 保存する列。ふだんは隠した列も含めた元のデータ(JSON から取り出した列とファイル名の列は除く)。「表示どおりに保存」なら表示している列だけ */
+const saveCols = () => (S.saveView ? S.view.slice() : S.list.filter(isReal));
 async function writeCsv(write) {
   const { delim, eol } = S, cols = saveCols(), n = cols.length, CH = 5000;
   if (S.enc === 'utf-8-bom') await write(new Uint8Array([0xEF, 0xBB, 0xBF]));
@@ -989,7 +998,7 @@ async function mergeRows(files) {
     });
   }
   // いまの列と名前で合わせる。まず完全一致、次に表記の違いを無視して一致。1つの列には1つだけ合わせる
-  const real = S.list.filter((p) => !S.cols[p].json), used = new Set(), cur = real.map((p) => ({ p, name: S.cols[p].name }));
+  const real = S.list.filter(isReal), used = new Set(), cur = real.map((p) => ({ p, name: S.cols[p].name }));
   for (const how of ['same', 'like']) for (const c of srcCols) {
     if (c.target != null) continue;
     const hit = cur.find((x) => !used.has(x.p) && (how === 'same' ? c.names.includes(x.name) : normName(x.name) === c.norm && c.norm !== ''));
@@ -1033,7 +1042,6 @@ async function mergeRows(files) {
   const opts = el('div', 'jx-opts');
   const chk = (label, on) => { const l = el('label'), x = el('input'); x.type = 'checkbox'; x.checked = on; l.append(x, el('span', '', label)); opts.append(l); return x; };
   const dedupChk = chk('同じ内容の行がすでにあれば追加しない', false);
-  const fileChk = chk('取り込んだファイル名を新しい列に入れる', false);
   body.append(map, note, opts);
   draw();
   $('#dlg').classList.add('wide');
@@ -1044,11 +1052,9 @@ async function mergeRows(files) {
   // 新しい列を作る
   const newCols = [];
   for (const c of srcCols) if (c.target === 'new') { S.cols.push({ name: c.name, w: 0 }); c.p = S.cols.length - 1; newCols.push(c.p); } else c.p = c.target;
-  let fileCol = null;
-  if (fileChk.checked) { S.cols.push({ name: 'ファイル名', w: 140 }); fileCol = S.cols.length - 1; newCols.push(fileCol); }
   const width = S.cols.length;
   // 行を作る。重複を除くときは、合わせたあとの全部の列の値で比べる
-  const order = [...S.list, ...newCols], keyCols = order.filter((p) => !S.cols[p].json);
+  const order = [...S.list, ...newCols], keyCols = order.filter(isReal);
   const keyOf = (row) => { let k = ''; for (const p of keyCols) k += (row[p] == null ? '' : row[p]) + '\u0001'; return k; };
   const seen = dedupChk.checked ? new Set(S.rows.map(keyOf)) : null;
   const added = [];
@@ -1057,7 +1063,7 @@ async function mergeRows(files) {
     for (const f of srcs) for (const src of f.rows) {
       const row = new Array(width).fill('');
       f.idx.forEach((c, j) => { if (c.p !== 'skip' && src[j] != null) row[c.p] = src[j]; });
-      if (fileCol != null) row[fileCol] = f.name;
+      row.src = f.name; // ファイル名の列に出る
       if (seen) { const k = keyOf(row); if (seen.has(k)) { dup++; continue; } seen.add(k); }
       added.push(row);
       if ((++done & 4095) === 0 && performance.now() - last > 80) { progress('マージしています…', done / total, `${done.toLocaleString()} 行`); await tick(); last = performance.now(); }
@@ -1110,7 +1116,7 @@ function jsonPick(s, path) {
 /** 列に JSON のオブジェクトが入っているか(先頭のほうの値で調べる) */
 const looksCache = new Map();
 function looksJson(p) {
-  if (S.cols[p].json) return false;
+  if (!isReal(p)) return false;
   const hit = looksCache.get(p);
   if (hit && hit.hist === S.hist) return hit.yes;
   let yes = false, seen = 0;
@@ -1225,17 +1231,17 @@ function renderCols() {
   if (!cpOpen()) return;
   for (const p of [...CP.picked]) if (!S.list.includes(p)) CP.picked.delete(p); // 削除された列は外す
   const q = $('#cpFilter').value.trim().toLowerCase(), cur = S.view[S.sel.c], top = cpList.scrollTop;
-  let h = '';
+  let h = '', k = 0;
   S.list.forEach((p, i) => {
-    const col = S.cols[p], name = col.name;
+    const col = S.cols[p], name = col.name, real = isReal(p) ? k++ : -1; // real は、ファイルの列だけで数えた位置
     if (q && !name.toLowerCase().includes(q)) return;
     const json = !col.json && looksJson(p), open = json && CP.open.has(String(p));
-    h += `<div class="cl${CP.picked.has(p) ? ' picked' : ''}${p === cur ? ' cur' : ''}${col.hidden ? ' off' : ''}${col.json ? ' cj' : ''}" data-p="${p}" data-i="${i}" role="option" aria-selected="${CP.picked.has(p)}">`
+    h += `<div class="cl${CP.picked.has(p) ? ' picked' : ''}${p === cur ? ' cur' : ''}${col.hidden ? ' off' : ''}${col.json || col.file ? ' cj' : ''}" data-p="${p}" data-i="${i}" role="option" aria-selected="${CP.picked.has(p)}">`
       + `<input type="checkbox" class="vis" data-vis="${p}" title="${col.json ? 'チェックを外すと、この列を消します' : '表示する / 隠す'}"${col.hidden ? '' : ' checked'}>`
       + `<span class="no">${i + 1}</span>`
       + `<span class="tw${json ? '' : ' none'}" data-tw="${p}" title="JSON の中の項目">${json ? (open ? '▼' : '▶') : ''}</span>`
       + `<span class="nm" title="${esc(name)}">${esc(name.replace(/\r\n|\r|\n/g, ' ↵ ')) || '(名前なし)'}</span>`
-      + (col.json ? '<span class="org">JSON</span>' : p !== i ? `<span class="org" title="読み込んだときの列番号">元 ${p + 1}</span>` : '')
+      + (col.json ? '<span class="org">JSON</span>' : col.file ? '<span class="org">ファイル</span>' : p !== real ? `<span class="org" title="読み込んだときの列番号">元 ${p + 1}</span>` : '')
       + '</div>';
     if (open) {
       const k = keysCache.get(p);
@@ -1360,10 +1366,10 @@ const moveTo = () => {
 };
 $('#cpToBtn').onclick = moveTo;
 $('#cpTo').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); moveTo(); } });
-// 元の順: 読み込んだときの順に並べ、JSON の列は元の列のすぐ後ろに置く
+// 元の順: ファイル名の列を先頭に、読み込んだときの順に並べ、JSON の列は元の列のすぐ後ろに置く
 $('#cpReset').onclick = () => {
-  const real = S.list.filter((p) => !S.cols[p].json).sort((a, b) => a - b), json = S.list.filter((p) => S.cols[p].json);
-  const next = real.flatMap((p) => [p, ...json.filter((v) => S.cols[v].json.src === p)]);
+  const real = S.list.filter(isReal).sort((a, b) => a - b), json = S.list.filter((p) => S.cols[p].json);
+  const next = [...S.list.filter((p) => S.cols[p].file), ...real.flatMap((p) => [p, ...json.filter((v) => S.cols[v].json.src === p)])];
   next.push(...json.filter((v) => !next.includes(v)));
   if (!setOrder(next)) toast('すでに元の順です');
 };
