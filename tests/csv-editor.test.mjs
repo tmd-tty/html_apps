@@ -334,6 +334,16 @@ ok('nested keys shown under their parent', JSON.stringify(await keyNames()) === 
 await page.click(`${keyItem('city')} input`);
 await page.click(`${keyItem('tags')} input`);
 ok('nested value and array as JSON text', (await names()).join() === 'id,data,data.name,data.n,data.addr.city,data.tags' && JSON.stringify((await rowsOf())[0].slice(4)) === '["Tokyo","[1,2]"]', JSON.stringify(await rowsOf()));
+const addrBox = () => page.$eval(`${keyItem('addr')} input`, (x) => [x.checked, x.indeterminate]);
+ok('parent shows partial when some children are shown', JSON.stringify(await addrBox()) === '[false,true]');
+await page.click(`${keyItem('addr')} input`);
+ok('checking a parent shows all its children', (await names()).join() === 'id,data,data.name,data.n,data.addr.city,data.tags,data.addr.zip' && JSON.stringify(await addrBox()) === '[true,false]' && (await page.isChecked(`${keyItem('zip')} input`)), (await names()).join());
+await page.click(`${keyItem('addr')} input`);
+ok('unchecking a parent removes all its children', (await names()).join() === 'id,data,data.name,data.n,data.tags' && JSON.stringify(await addrBox()) === '[false,false]');
+await key('Mod+z');
+ok('undo restores the children', (await names()).join() === 'id,data,data.name,data.n,data.addr.city,data.tags,data.addr.zip');
+await key('Mod+z');
+ok('one undo per parent click', (await names()).join() === 'id,data,data.name,data.n,data.addr.city,data.tags');
 await page.dblclick(await cellAt(0, 2));
 ok('JSON columns cannot be edited', (await page.$eval('#editor', (e) => e.hidden)) && (await page.textContent('#toast')).includes('編集できません'));
 await page.click(`${colItem('data')} input.vis`);

@@ -1189,39 +1189,58 @@ function revealPicked() {
 /** JSON の項目 path を、元の列 src から取り出す列。並びに入っていなければ null */
 const jsonColOf = (src, id, inList = true) => (inList ? S.list : S.cols.map((_, i) => i)).find((x) => S.cols[x].json && S.cols[x].json.src === src && JSON.stringify(S.cols[x].json.path) === id) ?? null;
 /** JSON の項目を列として表示する / やめる */
-function toggleJsonKey(src, path, on) {
-  const id = JSON.stringify(path);
-  let v = jsonColOf(src, id);
-  if (!on) { if (v != null) listOp(S.list.filter((x) => x !== v), S.view[S.sel.c], false); return; }
-  if (v != null) { setHidden([v], false); return; }
-  v = jsonColOf(src, id, false); // 前に作った列があれば使い直す
-  if (v == null) {
-    S.cols.push({ name: `${S.cols[src].name}.${path.join('.')}`, w: 0, json: { src, path } });
-    v = S.cols.length - 1;
-    let m = S.cols[v].name.length + 2;
-    for (let r = 0; r < Math.min(200, S.rows.length); r++) m = Math.max(m, Math.min(40, cellP(r, v).length));
-    S.cols[v].w = Math.round(Math.max(64, Math.min(320, m * 8 + 22)));
+function toggleJsonKey(src, path, on) { showJsonKeys(src, [path], on); }
+/** JSON の項目(いくつでも)を列として表示する / やめる。まとめて1回の操作になる */
+function showJsonKeys(src, paths, on) {
+  const ids = paths.map((x) => JSON.stringify(x));
+  if (!on) {
+    const rm = new Set(ids.map((id) => jsonColOf(src, id)).filter((v) => v != null));
+    if (rm.size) listOp(S.list.filter((x) => !rm.has(x)), S.view[S.sel.c], false);
+    return;
   }
-  S.cols[v].hidden = false;
+  const unhide = [], added = [];
+  paths.forEach((path, k) => {
+    let v = jsonColOf(src, ids[k]);
+    if (v != null) { if (S.cols[v].hidden) unhide.push(v); return; }
+    v = jsonColOf(src, ids[k], false); // 前に作った列があれば使い直す
+    if (v == null) {
+      S.cols.push({ name: `${S.cols[src].name}.${path.join('.')}`, w: 0, json: { src, path } });
+      v = S.cols.length - 1;
+      let m = S.cols[v].name.length + 2;
+      for (let r = 0; r < Math.min(200, S.rows.length); r++) m = Math.max(m, Math.min(40, cellP(r, v).length));
+      S.cols[v].w = Math.round(Math.max(64, Math.min(320, m * 8 + 22)));
+    }
+    added.push(v);
+  });
+  if (!added.length && !unhide.length) return;
   // 元の列と、そのすぐ後ろに続く同じ元の列の JSON の列の、さらに後ろに入れる
-  const next = S.list.slice();
+  const prev = S.list.slice(), next = S.list.slice(), cur = S.view[S.sel.c];
   let i = next.indexOf(src);
   if (i < 0) i = next.length - 1;
   while (i + 1 < next.length && S.cols[next[i + 1]].json && S.cols[next[i + 1]].json.src === src) i++;
-  next.splice(i + 1, 0, v);
-  listOp(next, v, true);
+  next.splice(i + 1, 0, ...added);
+  const sel = added[0] ?? unhide[0];
+  apply({
+    redo: () => { for (const v of [...added, ...unhide]) S.cols[v].hidden = false; setList(next, sel, true); },
+    undo: () => { for (const v of unhide) S.cols[v].hidden = true; setList(prev, cur, false); },
+  });
   reveal(S.sel.r, S.sel.c); render();
 }
+/** 親の項目の中にある、値の項目(入れ子のオブジェクトでないもの)。どの深さでも */
+const leavesOf = (keys, id) => keys.filter((k) => !k.obj && k.id.startsWith(id.slice(0, -1) + ','));
 /** JSON の項目の行。開いている項目は、その中も続けて出す */
 function keyRows(src, keys, depth, parent) {
   let h = '';
   for (const k of keys) {
     if (k.path.length !== depth + 1 || (parent && !k.id.startsWith(parent.slice(0, -1) + ','))) continue; // parent の直下の項目だけ
-    const v = jsonColOf(src, k.id), on = v != null && !S.cols[v].hidden, oid = `${src}|${k.id}`, open = CP.open.has(oid);
+    const oid = `${src}|${k.id}`, open = CP.open.has(oid), shown = (id) => { const v = jsonColOf(src, id); return v != null && !S.cols[v].hidden; };
+    // 親の項目のチェックは、中の項目をまとめて切り替える。一部だけ表示しているときは「一部」の表示にする
+    const leaves = k.obj ? leavesOf(keys, k.id) : null, n = leaves ? leaves.filter((x) => shown(x.id)).length : 0;
+    const on = leaves ? leaves.length > 0 && n === leaves.length : shown(k.id), part = leaves && n > 0 && n < leaves.length;
     const name = k.path[k.path.length - 1];
     h += `<label class="kl" style="padding-left:${30 + depth * 16}px" title="${esc(k.path.join('.'))}">`
       + `<span class="tw${k.obj ? '' : ' none'}" data-tw="${esc(oid)}">${k.obj ? (open ? '▼' : '▶') : ''}</span>`
-      + `<input type="checkbox" class="kc" data-src="${src}" data-k="${esc(k.id)}"${on ? ' checked' : ''}>`
+      + `<input type="checkbox" class="kc" data-src="${src}" data-k="${esc(k.id)}"${leaves ? ' data-group title="中の項目をまとめて表示 / やめる"' : ''}${part ? ' data-part' : ''}${on ? ' checked' : ''}>`
       + `<span class="nm">${esc(name) || '(空のキー)'}</span><span class="org">${k.n.toLocaleString()} 件</span></label>`;
     if (k.obj && open) h += keyRows(src, keys, depth + 1, k.id);
   }
@@ -1249,6 +1268,7 @@ function renderCols() {
     }
   });
   cpList.innerHTML = h || '<div style="padding:10px;color:var(--muted)">該当する列はありません</div>';
+  for (const x of cpList.querySelectorAll('input[data-part]')) x.indeterminate = true;
   cpList.scrollTop = top;
   $('#cpTo').max = S.list.length;
   $('#cpSaveView').checked = S.saveView;
@@ -1327,7 +1347,13 @@ cpList.addEventListener('click', async (e) => {
     return;
   }
   const kc = e.target.closest('input.kc');
-  if (kc) toggleJsonKey(+kc.dataset.src, JSON.parse(kc.dataset.k), kc.checked);
+  if (kc) {
+    const src = +kc.dataset.src;
+    if (kc.hasAttribute('data-group')) { // 親の項目: 中の値の項目をまとめて切り替える(一部だけのときは、すべて表示にする)
+      const leaves = leavesOf(keysCache.get(src).keys, kc.dataset.k);
+      showJsonKeys(src, leaves.map((x) => x.path), kc.checked);
+    } else toggleJsonKey(src, JSON.parse(kc.dataset.k), kc.checked);
+  }
 });
 cpList.addEventListener('keydown', (e) => {
   if (e.target !== cpList) return;
