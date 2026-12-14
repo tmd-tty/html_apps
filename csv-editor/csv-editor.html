@@ -122,6 +122,20 @@ dialog input[type=text]:focus{border-color:var(--accent)}
 .jx-keys .k{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:ui-monospace,Consolas,Menlo,monospace;font-size:12px}
 .jx-keys .n{color:var(--muted);font-size:11px;white-space:nowrap}
 .jx-note{font-size:12px;color:var(--muted)}
+dialog.wide{width:min(680px,calc(100vw - 32px))}
+.mg-files{font-size:12px;color:var(--muted)}
+.mg-map{max-height:min(340px,42vh);overflow:auto;border:1px solid var(--line);border-radius:6px}
+.mg-map table{width:100%;border-collapse:collapse}
+.mg-map th{position:sticky;top:0;background:var(--panel2);text-align:left;font-size:12px;padding:5px 8px}
+.mg-map td{padding:3px 8px;border-top:1px solid var(--grid);vertical-align:middle}
+.mg-map td.src{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.mg-map td.arw{color:var(--muted);width:20px}
+.mg-map select{width:100%;height:26px;border:1px solid var(--line);border-radius:5px;background:var(--panel);font-size:12px}
+.mg-map .tag{font-size:11px;padding:1px 6px;border-radius:9px;white-space:nowrap}
+.mg-map .tag.same{background:var(--accent-soft);color:var(--accent)}
+.mg-map .tag.like{background:#fef0c7;color:#93370d}
+.mg-map .tag.new{background:var(--panel2);color:var(--muted)}
+.mg-map .tag.skip{color:var(--danger)}
 dialog .foot{display:flex;gap:8px;justify-content:flex-end;padding:10px 18px 14px}
 .keys{width:100%;border-collapse:collapse}
 .keys td{padding:4px 2px;border-bottom:1px solid var(--line)}
@@ -141,6 +155,7 @@ kbd{font:12px ui-monospace,Consolas,Menlo,monospace;background:var(--panel2);bor
   <i class="sep"></i>
   <button class="btn" id="addRowBtn" title="選んでいる行の下に行を追加します" disabled>行を追加</button>
   <button class="btn" id="addColBtn" title="選んでいる列の右に列を追加します" disabled>列を追加</button>
+  <button class="btn" id="mergeBtn" title="別の CSV の行を、列名を合わせて末尾に追加します" disabled>行をマージ</button>
   <button class="btn" id="colsBtn" title="列の番号と名前を一覧にして、順番を入れ替えます" disabled>列の一覧</button>
   <i class="sep"></i>
   <input id="find" type="search" placeholder="検索(Enter で次へ)" spellcheck="false" disabled>
@@ -179,6 +194,7 @@ kbd{font:12px ui-monospace,Consolas,Menlo,monospace;background:var(--panel2);bor
 <div id="progress" hidden><div class="box"><b id="progTitle"></b><div class="bar"><i id="progBar"></i></div><span id="progText"></span></div></div>
 <div id="toast" aria-live="polite"></div>
 <input id="fileInput" type="file" accept=".csv,.tsv,.txt,text/csv" hidden>
+<input id="mergeInput" type="file" accept=".csv,.tsv,.txt,text/csv" multiple hidden>
 <dialog id="dlg"><h2 id="dlgTitle"></h2><div class="body" id="dlgBody"></div><div class="foot" id="dlgFoot"></div></dialog>
 <script>
 (() => {
@@ -469,7 +485,7 @@ new ResizeObserver(renderSoon).observe(grid);
 function show() {
   const has = !!S.file;
   $('#empty').hidden = has; grid.hidden = !has;
-  for (const id of ['#saveAsBtn', '#addRowBtn', '#addColBtn', '#colsBtn', '#find']) $(id).disabled = !has;
+  for (const id of ['#saveAsBtn', '#addRowBtn', '#addColBtn', '#colsBtn', '#mergeBtn', '#find']) $(id).disabled = !has;
   $('#saveBtn').disabled = !has;
   render(); status();
 }
@@ -857,6 +873,140 @@ $('#delimSel').onchange = () => changeFormat('delim', $('#delimSel').value, '区
 $('#encSel').onchange = () => changeFormat('enc', $('#encSel').value, '文字コード');
 $('#eolSel').onchange = () => { const old = S.eol, v = $('#eolSel').value; apply({ redo: () => { S.eol = v; }, undo: () => { S.eol = old; } }); };
 
+/* ---------- 行のマージ ----------
+   別の CSV の行を末尾に足す。列は位置ではなく列名で合わせる。名前が一致しない列は、新しい列にするか、取り込まないかを選べる */
+/** 列名を比べやすい形にする(全角・半角、大文字・小文字、空白、記号の違いを無視する) */
+const normName = (s) => String(s).normalize('NFKC').toLowerCase().replace(/[\s_\-・.]/g, '');
+async function pickMergeFiles() {
+  if (!hasFsApi) {
+    return new Promise((resolve) => {
+      const inp = $('#mergeInput'); inp.value = '';
+      inp.onchange = () => resolve([...inp.files].map((f) => ({ file: f })));
+      inp.click();
+    });
+  }
+  try { return (await window.showOpenFilePicker({ ...PICKER, multiple: true })).map((h) => ({ handle: h })); } catch (e) { if (e.name !== 'AbortError') toast(e.message, true); return []; }
+}
+async function mergeRows(files) {
+  endEdit(true);
+  if (!S.file) return;
+  files = files || await pickMergeFiles();
+  if (!files.length) return;
+  // 読む。各ファイルの1行目を列名として使う
+  const srcs = [];
+  try {
+    for (const f of files) {
+      const file = f.file || await f.handle.getFile();
+      progress(`${file.name} を読み込んでいます…`, 0, '');
+      const r = await parseFile(file);
+      const head = r.rows.shift() || [];
+      srcs.push({ name: file.name, head, rows: r.rows });
+    }
+  } catch (e) { toast(`読み込めませんでした: ${e.message}`, true); return; } finally { progress(null); }
+  // 取り込む側の列名を、出てきた順にまとめる。ファイルごとの表記の違い(ID と ＩＤ など)は同じ列とみなし、
+  // 1つのファイルに同じ名前が2回あれば別の列として扱う
+  const srcCols = [];
+  for (const f of srcs) {
+    const seen = new Map();
+    f.idx = f.head.map((h) => {
+      const n = normName(h), k = seen.get(n) || 0; seen.set(n, k + 1);
+      let c = srcCols.find((x) => x.norm === n && x.nth === k);
+      if (!c) { c = { name: h, names: [], norm: n, nth: k, files: 0 }; srcCols.push(c); }
+      if (!c.names.includes(h)) c.names.push(h);
+      c.files++;
+      return c;
+    });
+  }
+  // いまの列と名前で合わせる。まず完全一致、次に表記の違いを無視して一致。1つの列には1つだけ合わせる
+  const used = new Set(), cur = S.order.map((p) => ({ p, name: S.cols[p].name }));
+  for (const how of ['same', 'like']) for (const c of srcCols) {
+    if (c.target != null) continue;
+    const hit = cur.find((x) => !used.has(x.p) && (how === 'same' ? c.names.includes(x.name) : normName(x.name) === c.norm && c.norm !== ''));
+    if (hit) { c.target = hit.p; c.how = how; used.add(hit.p); }
+  }
+  for (const c of srcCols) if (c.target == null) { c.target = 'new'; c.how = 'new'; }
+  // ダイアログ
+  const total = srcs.reduce((n, f) => n + f.rows.length, 0);
+  const body = el('div', 'jx');
+  body.append(el('div', 'mg-files', `${srcs.map((f) => `${f.name}(${f.rows.length.toLocaleString()} 行)`).join('、')} の行を、末尾に追加します。左の列を、右の列に入れます`));
+  const map = el('div', 'mg-map'), tbl = el('table');
+  tbl.innerHTML = '<thead><tr><th>取り込むファイルの列</th><th></th><th>入れる先の列</th><th></th></tr></thead>';
+  const tb = el('tbody');
+  const tagOf = (c) => (c.target === 'skip' ? ['skip', '取り込まない'] : c.target === 'new' ? ['new', '新しい列'] : c.how === 'same' ? ['same', '名前が一致'] : c.how === 'like' ? ['like', '似た名前'] : ['same', '指定']);
+  const draw = () => {
+    tb.replaceChildren();
+    for (const c of srcCols) {
+      const tr = el('tr'), sel = el('select');
+      sel.append(new Option('＋ 新しい列として追加', 'new'), new Option('取り込まない', 'skip'));
+      S.order.forEach((p, i) => sel.append(new Option(`${i + 1}: ${S.cols[p].name || '(名前なし)'}`, String(p))));
+      sel.value = String(c.target);
+      sel.onchange = () => {
+        const v = sel.value === 'new' || sel.value === 'skip' ? sel.value : +sel.value;
+        if (typeof v === 'number') for (const o of srcCols) if (o !== c && o.target === v) { o.target = 'new'; o.how = 'new'; } // 同じ列に2つは入れない
+        c.target = v; c.how = typeof v === 'number' ? 'manual' : v;
+        draw();
+      };
+      const [cls, label] = tagOf(c);
+      const src = el('td', 'src', c.names.join(' / ') || '(名前なし)'); src.title = c.name + (srcs.length > 1 ? `(${c.files} / ${srcs.length} ファイルにあり)` : '');
+      const t = el('td'); t.append(el('span', `tag ${cls}`, label));
+      const sTd = el('td'); sTd.append(sel);
+      tr.append(src, el('td', 'arw', '→'), sTd, t);
+      tb.append(tr);
+    }
+    const targets = new Set(srcCols.map((c) => c.target));
+    const empty = S.order.filter((p) => !targets.has(p)).map((p) => S.cols[p].name || '(名前なし)');
+    note.textContent = empty.length ? `取り込むファイルにない列(追加する行では空になります): ${empty.slice(0, 20).join('、')}${empty.length > 20 ? ` ほか ${empty.length - 20} 列` : ''}` : 'いまの列は、すべて取り込むファイルの列と対応しています';
+  };
+  const note = el('div', 'jx-note');
+  tbl.append(tb); map.append(tbl);
+  const opts = el('div', 'jx-opts');
+  const chk = (label, on) => { const l = el('label'), x = el('input'); x.type = 'checkbox'; x.checked = on; l.append(x, el('span', '', label)); opts.append(l); return x; };
+  const dedupChk = chk('同じ内容の行がすでにあれば追加しない', false);
+  const fileChk = chk('取り込んだファイル名を新しい列に入れる', false);
+  body.append(map, note, opts);
+  draw();
+  $('#dlg').classList.add('wide');
+  const go = await dialog('行のマージ', body, [{ label: 'キャンセル', value: null }, { label: `${total.toLocaleString()} 行を追加`, value: 'ok', primary: true }]);
+  $('#dlg').classList.remove('wide');
+  grid.focus();
+  if (go !== 'ok') return;
+  // 新しい列を作る
+  const newCols = [];
+  for (const c of srcCols) if (c.target === 'new') { S.cols.push({ name: c.name, w: 0 }); c.p = S.cols.length - 1; newCols.push(c.p); } else c.p = c.target;
+  let fileCol = null;
+  if (fileChk.checked) { S.cols.push({ name: 'ファイル名', w: 140 }); fileCol = S.cols.length - 1; newCols.push(fileCol); }
+  const width = S.cols.length;
+  // 行を作る。重複を除くときは、合わせたあとの全部の列の値で比べる
+  const order = [...S.order, ...newCols];
+  const keyOf = (row) => { let k = ''; for (const p of order) k += (row[p] == null ? '' : row[p]) + '\u0001'; return k; };
+  const seen = dedupChk.checked ? new Set(S.rows.map(keyOf)) : null;
+  const added = [];
+  let dup = 0, last = performance.now(), done = 0;
+  try {
+    for (const f of srcs) for (const src of f.rows) {
+      const row = new Array(width).fill('');
+      f.idx.forEach((c, j) => { if (c.p !== 'skip' && src[j] != null) row[c.p] = src[j]; });
+      if (fileCol != null) row[fileCol] = f.name;
+      if (seen) { const k = keyOf(row); if (seen.has(k)) { dup++; continue; } seen.add(k); }
+      added.push(row);
+      if ((++done & 4095) === 0 && performance.now() - last > 80) { progress('マージしています…', done / total, `${done.toLocaleString()} 行`); await tick(); last = performance.now(); }
+    }
+  } finally { progress(null); }
+  for (const p of newCols) if (!S.cols[p].w) {
+    let m = S.cols[p].name.length + 2;
+    for (const r of added.slice(0, 200)) m = Math.max(m, Math.min(40, (r[p] || '').length));
+    S.cols[p].w = Math.round(Math.max(64, Math.min(320, m * 8 + 22)));
+  }
+  if (!added.length && !newCols.length) { toast(`追加する行はありません(同じ内容の行 ${dup.toLocaleString()} 行を除きました)`); return; }
+  const start = S.rows.length, prevOrder = S.order.slice();
+  apply({
+    redo: () => { for (let i = 0; i < added.length; i += 10000) S.rows.push(...added.slice(i, i + 10000)); S.order = order.slice(); S.sel.r = Math.min(start, S.rows.length - 1); },
+    undo: () => { S.rows.length = start; S.order = prevOrder.slice(); S.sel.r = Math.min(S.sel.r, S.rows.length - 1); S.sel.c = Math.min(S.sel.c, S.order.length - 1); },
+  });
+  reveal(S.sel.r, S.sel.c); render();
+  toast(`${added.length.toLocaleString()} 行を追加しました` + (newCols.length ? `(新しい列 ${newCols.length} 列)` : '') + (dup ? `。同じ内容の ${dup.toLocaleString()} 行は除きました` : ''));
+}
+
 /* ---------- JSON を列に展開 ----------
    セルに入っている JSON のオブジェクトを読み、選んだキーを新しい列にする。
    大きな数(12345678901234567890 など)は丸めずに元の書き方のまま取り出す */
@@ -1112,6 +1262,7 @@ $('#cpReset').onclick = () => { if (!setOrder(S.order.slice().sort((a, b) => a -
 $('#cpFilter').addEventListener('input', renderCols);
 $('#cpClose').onclick = () => { toggleCols(false); grid.focus(); };
 $('#colsBtn').onclick = () => toggleCols();
+$('#mergeBtn').onclick = () => mergeRows();
 $('#cpHint').textContent = `ドラッグで並べ替え。Shift / ${MOD} で複数選べます。Alt+↑↓ でも移せます`;
 
 /* ---------- ボタンと起動 ---------- */
@@ -1125,7 +1276,7 @@ $('#addColBtn').onclick = () => insertColumn(nCols() ? S.sel.c + 1 : 0);
 $('#fileInput').onchange = async (e) => { const f = e.target.files[0]; if (f) await load(f, null); };
 $('#helpBtn').onclick = () => {
   const t = el('table', 'keys');
-  for (const [a, b] of [['開く / 上書き保存 / 名前を付けて保存', `${MOD}+O / ${MOD}+S / ${MOD}+Shift+S`], ['セルの編集', 'ダブルクリック / Enter / F2 / 文字を打つ'], ['編集の確定 / 取り消し', 'Enter・Tab / Esc'], ['セル内の改行', 'Alt+Enter / Shift+Enter'], ['移動', '矢印キー / Tab / PageUp・PageDown'], ['端へ移動', `${MOD}+矢印キー / Home・End`], ['列の並べ替え', `見出しをドラッグ / ${MOD}+Shift+←→ / 「列の一覧」`], ['列の一覧で並べ替え', 'ドラッグ / Alt+↑↓ / Alt+Home・End'], ['列の幅', '見出しの右端をドラッグ'], ['行・列の追加と削除', '右クリック'], ['JSON を列に変換', '見出しかセルを右クリック'], ['値を消す', 'Delete'], ['コピー / 切り取り / 貼り付け', `${MOD}+C / ${MOD}+X / ${MOD}+V`], ['検索', `${MOD}+F(Enter で次、Shift+Enter で前)`], ['元に戻す / やり直す', `${MOD}+Z / ${MOD}+Shift+Z`]]) {
+  for (const [a, b] of [['開く / 上書き保存 / 名前を付けて保存', `${MOD}+O / ${MOD}+S / ${MOD}+Shift+S`], ['セルの編集', 'ダブルクリック / Enter / F2 / 文字を打つ'], ['編集の確定 / 取り消し', 'Enter・Tab / Esc'], ['セル内の改行', 'Alt+Enter / Shift+Enter'], ['移動', '矢印キー / Tab / PageUp・PageDown'], ['端へ移動', `${MOD}+矢印キー / Home・End`], ['列の並べ替え', `見出しをドラッグ / ${MOD}+Shift+←→ / 「列の一覧」`], ['列の一覧で並べ替え', 'ドラッグ / Alt+↑↓ / Alt+Home・End'], ['列の幅', '見出しの右端をドラッグ'], ['行・列の追加と削除', '右クリック'], ['JSON を列に変換', '見出しかセルを右クリック'], ['行のマージ', '「行をマージ」(列名で合わせて末尾に追加)'], ['値を消す', 'Delete'], ['コピー / 切り取り / 貼り付け', `${MOD}+C / ${MOD}+X / ${MOD}+V`], ['検索', `${MOD}+F(Enter で次、Shift+Enter で前)`], ['元に戻す / やり直す', `${MOD}+Z / ${MOD}+Shift+Z`]]) {
     const tr = el('tr'); tr.append(el('td', '', a)); const td = el('td'); td.append(el('kbd', '', b)); tr.append(td); t.append(tr);
   }
   dialog('操作の一覧', t, [{ label: '閉じる', value: null, primary: true }]);

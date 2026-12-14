@@ -19,7 +19,7 @@ page.on('pageerror', (e) => errs.push(e.message));
 // ファイルの選択ダイアログは自動操作できないので、ブラウザ内のファイルシステム(OPFS)のファイルを返す
 await page.addInitScript(() => {
   window.__pick = 'in.csv'; window.__savePick = 'out.csv';
-  window.showOpenFilePicker = async () => [await (await navigator.storage.getDirectory()).getFileHandle(window.__pick)];
+  window.showOpenFilePicker = async (o) => { const d = await navigator.storage.getDirectory(); return o && o.multiple && window.__picks ? Promise.all(window.__picks.map((n) => d.getFileHandle(n))) : [await d.getFileHandle(window.__pick)]; };
   window.showSaveFilePicker = async () => (await navigator.storage.getDirectory()).getFileHandle(window.__savePick, { create: true });
 });
 let pass = 0, fail = 0;
@@ -264,6 +264,44 @@ await saveBy(() => key('Mod+s'));
 ok('saved in the listed order', (await readText('cols.csv')) === 'a,bee,c,d,e,f\r\n1,2,3,4,5,6\r\n', JSON.stringify(await readText('cols.csv')));
 await page.click('#cpClose');
 
+// ---- 行のマージ ----
+await writeFile('base.csv', 'ID,氏名,部署\r\n1,田中,営業\r\n2,鈴木,開発\r\n');
+await writeFile('add1.csv', '部署,ＩＤ,氏名,メール\r\n総務,3,佐藤,"s@x.jp"\r\n開発,2,鈴木,\r\n');
+await writeFile('add2.csv', '氏名,ID,備考\r\n"山田\r\n太郎",4,"a,b"\r\n');
+await open('base.csv');
+await T(() => { window.__picks = ['add1.csv', 'add2.csv']; });
+await page.click('#mergeBtn');
+await page.waitForSelector('#dlg[open] .mg-map');
+const mapRows = () => page.$$eval('#dlg .mg-map tbody tr', (rs) => rs.map((r) => [r.querySelector('.src').textContent, r.querySelector('select').selectedOptions[0].textContent, r.querySelector('.tag').textContent].join('|')));
+ok('columns matched by name, not position', JSON.stringify(await mapRows()) === JSON.stringify(['部署|3: 部署|名前が一致', 'ＩＤ / ID|1: ID|名前が一致', '氏名|2: 氏名|名前が一致', 'メール|＋ 新しい列として追加|新しい列', '備考|＋ 新しい列として追加|新しい列']), JSON.stringify(await mapRows()));
+ok('note when every column has a source', (await page.textContent('#dlg .jx-note')).includes('すべて'));
+await page.selectOption('#dlg .mg-map tbody tr:nth-child(5) select', 'skip');
+ok('a column can be skipped', (await mapRows())[4] === '備考|取り込まない|取り込まない');
+await page.selectOption('#dlg .mg-map tbody tr:nth-child(4) select', { label: '3: 部署' });
+ok('one target per column: the old one becomes new', (await mapRows())[0] === '部署|＋ 新しい列として追加|新しい列', JSON.stringify(await mapRows()));
+await page.selectOption('#dlg .mg-map tbody tr:nth-child(1) select', { label: '3: 部署' });
+ok('choose the target back', JSON.stringify((await mapRows()).slice(0, 4)) === JSON.stringify(['部署|3: 部署|指定', 'ＩＤ / ID|1: ID|名前が一致', '氏名|2: 氏名|名前が一致', 'メール|＋ 新しい列として追加|新しい列']), JSON.stringify(await mapRows()));
+await page.click('#dlg label:has-text("同じ内容の行") input');
+await page.click('#dlg label:has-text("ファイル名") input');
+await page.click('#dlg button:has-text("行を追加")');
+await page.waitForFunction(() => __c.S.rows.length > 2);
+ok('merged columns: existing + new ones at the end', (await names()).join() === 'ID,氏名,部署,メール,ファイル名', (await names()).join());
+let mr = await rowsOf();
+ok('rows mapped by name, duplicate kept (dedupe off), newline kept', JSON.stringify(mr) === JSON.stringify([['1', '田中', '営業', '', ''], ['2', '鈴木', '開発', '', ''], ['3', '佐藤', '総務', 's@x.jp', 'add1.csv'], ['2', '鈴木', '開発', '', 'add1.csv'], ['4', '山田\r\n太郎', '', '', 'add2.csv']]), JSON.stringify(mr));
+await key('Mod+z');
+ok('one undo removes merged rows and columns', (await rowsOf()).length === 2 && (await names()).join() === 'ID,氏名,部署');
+await key('Mod+Shift+z');
+ok('redo merge', (await rowsOf()).length === 5);
+await key('Mod+z');
+await page.click('#mergeBtn');
+await page.waitForSelector('#dlg[open] .mg-map');
+await page.click('#dlg label:has-text("同じ内容の行") input');
+await page.click('#dlg button:has-text("行を追加")');
+await page.waitForFunction(() => __c.S.rows.length > 2);
+mr = await rowsOf();
+ok('dedupe compares the merged values', mr.length === 4 && mr[2].join() === '3,佐藤,総務,s@x.jp,' && (await page.textContent('#toast')).includes('同じ内容の 1 行'), JSON.stringify(mr));
+await saveBy(() => key('Mod+s'));
+ok('merged file saved', (await readText('base.csv')) === 'ID,氏名,部署,メール,備考\r\n1,田中,営業,,\r\n2,鈴木,開発,,\r\n3,佐藤,総務,s@x.jp,\r\n4,"山田\r\n太郎",,,"a,b"\r\n', JSON.stringify(await readText('base.csv')));
 // ---- JSON を列に変換 ----
 await writeFile('json.csv', 'id,data\r\n1,"{""name"":""A"",""n"":12345678901234567890,""tags"":[1,2],""addr"":{""city"":""Tokyo"",""zip"":""100""}}"\r\n2," {""name"":""B"",""extra"":true,""addr"":null}"\r\n3,not json\r\n4,\r\n');
 await open('json.csv');
