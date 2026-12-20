@@ -73,6 +73,23 @@ ok('api icon draws letters', await T(() => !!document.querySelector(`#canvas [da
 ok('api icon survives save format', await T(() => __d.parseDiagram(__d.serialize(__d.state.active.doc)).nodes[2].type === 'api'));
 await page.keyboard.press('Delete');
 ok('api icon removed', (await doc()).nodes.length === 2);
+// 矢印: 上下左右と斜めの8方向。先端が向きの側の枠の端(斜めは角)に来て、枠からはみ出さない
+const ARROWS = { arrowRight: [1, 0], arrowLeft: [-1, 0], arrowUp: [0, -1], arrowDown: [0, 1], arrowUpRight: [1, -1], arrowDownRight: [1, 1], arrowDownLeft: [-1, 1], arrowUpLeft: [-1, -1] };
+ok('arrow group in the palette', JSON.stringify(await page.$$eval('#palette .pal:last-of-type button', (b) => b.map((x) => x.dataset.shape))) === JSON.stringify(Object.keys(ARROWS)));
+const arrowBad = [];
+for (const [type, [dx, dy]] of Object.entries(ARROWS)) {
+  await page.click(`#palette button[data-shape="${type}"]`);
+  const r = await T(() => { const n = __d.state.active.doc.nodes[2]; const pts = document.querySelector(`#canvas [data-node="${n.id}"] polygon`).getAttribute('points').split(' ').map((q) => q.split(',').map(Number)); return { n, pts }; });
+  const { w, h } = r.n, tip = r.pts[3], tail = [(r.pts[0][0] + r.pts[6][0]) / 2, (r.pts[0][1] + r.pts[6][1]) / 2];
+  const inside = r.pts.every(([x, y]) => x >= -0.5 && x <= w + 0.5 && y >= -0.5 && y <= h + 0.5);
+  const toward = Math.sign(Math.round(tip[0] - tail[0])) === dx && Math.sign(Math.round(tip[1] - tail[1])) === dy;
+  const near = (dx ? (dx > 0 ? w - tip[0] : tip[0]) < w * 0.2 : true) && (dy ? (dy > 0 ? h - tip[1] : tip[1]) < h * 0.2 : true);
+  if (!(r.n.type === type && inside && toward && near)) arrowBad.push(`${type} ${JSON.stringify(r.pts)}`);
+  if ((await T(() => __d.parseDiagram(__d.serialize(__d.state.active.doc)).nodes[2].type)) !== type) arrowBad.push(`${type} save`);
+  await page.keyboard.press('Delete');
+}
+ok('8 arrows point their way, fit in the box and survive saving', arrowBad.length === 0, arrowBad.join(' / '));
+ok('arrows removed', (await doc()).nodes.length === 2);
 // PDF: Excel と同じく、色付きの札を重ねたアイコン
 await page.click('#palette button[data-shape="pdf"]');
 d = await doc();
@@ -270,9 +287,13 @@ await page.keyboard.press('Escape');
 await page.mouse.click(c.x, c.y);
 await page.click('#props .sw button[aria-label="塗り: #e3eefb"]');
 ok('fill color applied', (await doc()).nodes[1].style.fill === '#e3eefb');
-ok('black, dark gray, red and yellow fills offered', (await page.$$eval('#props .sw:first-of-type button', (b) => b.map((x) => x.title))).join() === '#ffffff,#f4f5f7,#e6f2f0,#e3eefb,#ece8fb,#fde8ef,#fdecdc,#fff7d6,#e5f4e3,#1f1f1f,#5b6170,#e5484d,#ffd43b,なし');
+ok('black, dark gray, red, yellow, dark blue and dark orange fills offered', (await page.$$eval('#props .sw:first-of-type button', (b) => b.map((x) => x.title))).join() === '#ffffff,#f4f5f7,#e6f2f0,#e3eefb,#ece8fb,#fde8ef,#fdecdc,#fff7d6,#e5f4e3,#1f1f1f,#5b6170,#e5484d,#ffd43b,#1f4e9c,#d9601a,なし');
 await page.click('#props .sw button[aria-label="塗り: #1f1f1f"]');
 ok('dark fill turns the default text white', (await doc()).nodes[1].style.fill === '#1f1f1f' && (await doc()).nodes[1].style.color === '#ffffff');
+await page.click('#props .sw button[aria-label="塗り: #1f4e9c"]');
+ok('dark blue keeps white text', (await doc()).nodes[1].style.fill === '#1f4e9c' && (await doc()).nodes[1].style.color === '#ffffff');
+await page.click('#props .sw button[aria-label="塗り: #d9601a"]');
+ok('dark orange keeps white text', (await doc()).nodes[1].style.color === '#ffffff');
 await page.click('#props .sw button[aria-label="塗り: #e5484d"]');
 ok('dark to dark keeps white text', (await doc()).nodes[1].style.color === '#ffffff');
 await page.click('#props .sw button[aria-label="塗り: #ffd43b"]');

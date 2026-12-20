@@ -318,8 +318,12 @@ const SHAPES = {
   client: { label: 'PC', w: 64, h: 64, icon: true }, mobile: { label: 'スマートフォン', w: 48, h: 64, icon: true }, storage: { label: 'ストレージ', w: 64, h: 64, icon: true },
   internet: { label: 'インターネット', w: 64, h: 64, icon: true }, excel: { label: 'Excel', w: 64, h: 64, icon: true, stroke: '#2e9e5b' }, pdf: { label: 'PDF', w: 64, h: 64, icon: true, stroke: '#c4513a' },
   function: { label: 'ファンクション', w: 64, h: 64, icon: true }, api: { label: 'API', w: 64, h: 64, icon: true },
+  arrowRight: { label: '右矢印', w: 120, h: 50, dir: 0 }, arrowLeft: { label: '左矢印', w: 120, h: 50, dir: 180 },
+  arrowUp: { label: '上矢印', w: 50, h: 120, dir: -90 }, arrowDown: { label: '下矢印', w: 50, h: 120, dir: 90 },
+  arrowUpRight: { label: '右上矢印', w: 100, h: 100, dir: -45 }, arrowDownRight: { label: '右下矢印', w: 100, h: 100, dir: 45 },
+  arrowDownLeft: { label: '左下矢印', w: 100, h: 100, dir: 135 }, arrowUpLeft: { label: '左上矢印', w: 100, h: 100, dir: -135 },
 };
-const PALETTE_GROUPS = [['基本', ['rect', 'round', 'ellipse', 'diamond', 'parallelogram', 'cylinder', 'document', 'note', 'callout', 'text']], ['構成', ['server', 'cloud', 'user', 'client', 'mobile', 'storage', 'internet', 'api', 'function', 'excel', 'pdf', 'cylinder', 'frame']]];
+const PALETTE_GROUPS = [['基本', ['rect', 'round', 'ellipse', 'diamond', 'parallelogram', 'cylinder', 'document', 'note', 'callout', 'text']], ['構成', ['server', 'cloud', 'user', 'client', 'mobile', 'storage', 'internet', 'api', 'function', 'excel', 'pdf', 'cylinder', 'frame']], ['矢印', ['arrowRight', 'arrowLeft', 'arrowUp', 'arrowDown', 'arrowUpRight', 'arrowDownRight', 'arrowDownLeft', 'arrowUpLeft']]];
 /* アイコンは 24×24 の座標で描き、図形の大きさに合わせて拡大する */
 const ICON_PATHS = {
   server: 'M4 3h16v6H4zM4 9h16v6H4zM4 15h16v6H4zM7 6h.01M7 12h.01M7 18h.01M11 6h6M11 12h6M11 18h6',
@@ -342,9 +346,9 @@ const ICON_FILLS = {
   // 札の中の P・D・F を穴として抜く(P と D の内側は塗りに戻る)
   pdf: 'M2.5 12h12a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-12a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM3.2 13.5h2a1.4 1.4 0 0 1 0 2.8h-.9v1.2H3.2zM4.3 14.4v1h.9a.5.5 0 0 0 0-1zM6.9 13.5h1.2a2 2 0 0 1 0 4H6.9zM8 14.5v2h.1a1 1 0 0 0 0-2zM11.1 13.5h2.7v1h-1.6v.6h1.4v1h-1.4v1.4h-1.1z',
 };
-const FILLS = ['#ffffff', '#f4f5f7', '#e6f2f0', '#e3eefb', '#ece8fb', '#fde8ef', '#fdecdc', '#fff7d6', '#e5f4e3', '#1f1f1f', '#5b6170', '#e5484d', '#ffd43b', 'none'];
-/** 濃い塗り(黒、濃いグレー、赤)。文字が読めるように、文字の色を白にする */
-const DARK_FILLS = new Set(['#1f1f1f', '#5b6170', '#e5484d']);
+const FILLS = ['#ffffff', '#f4f5f7', '#e6f2f0', '#e3eefb', '#ece8fb', '#fde8ef', '#fdecdc', '#fff7d6', '#e5f4e3', '#1f1f1f', '#5b6170', '#e5484d', '#ffd43b', '#1f4e9c', '#d9601a', 'none'];
+/** 濃い塗り(黒、濃いグレー、赤、濃い青、濃いオレンジ)。文字が読めるように、文字の色を白にする */
+const DARK_FILLS = new Set(['#1f1f1f', '#5b6170', '#e5484d', '#1f4e9c', '#d9601a']);
 const STROKES = ['#4b5565', '#1f2430', '#3d7f79', '#2a70c8', '#6d3fc0', '#c4513a', '#b8741f', '#2e9e5b', '#9aa3b2', 'none'];
 const TEXTS = ['#1f2430', '#4b5565', '#3d7f79', '#2a70c8', '#6d3fc0', '#c4513a', '#b8741f', '#2e9e5b', '#ffffff'];
 /* 吹き出しのしっぽの向き */
@@ -557,6 +561,19 @@ function calloutPath(n) {
   const left = t === 'left' ? `V${cy + bh / 2}L0 ${cy + bh * 0.6}L${x} ${cy - bh / 2}` : '';
   return `M${x + r} ${y}${top}H${X2 - r}A${r} ${r} 0 0 1 ${X2} ${y + r}${right}V${Y2 - r}A${r} ${r} 0 0 1 ${X2 - r} ${Y2}${bottom}H${x + r}A${r} ${r} 0 0 1 ${x} ${Y2 - r}${left}V${y + r}A${r} ${r} 0 0 1 ${x + r} ${y}Z`;
 }
+/**
+ * 太い矢印の形。右向きの矢印を作り、向き(dir: 右が 0 度、下が 90 度)に回して図形の枠に収める。
+ * 斜めの矢印は枠の対角線に沿わせ、先と根元が枠からはみ出さないよう少し短くする
+ */
+function arrowPoints(n) {
+  const { w, h } = n, dir = SHAPES[n.type].dir, diag = dir % 90 !== 0;
+  const r = dir * Math.PI / 180, a = diag ? Math.atan2(Math.sign(Math.sin(r)) * h, Math.sign(Math.cos(r)) * w) : r; // 斜めは対角線の向き
+  const along = diag ? Math.hypot(w, h) : (Math.abs(dir) === 90 ? h : w), across = diag ? Math.min(w, h) * 0.5 : (Math.abs(dir) === 90 ? w : h);
+  const L = diag ? along - across * 0.75 : along, hw = across / 2, sw = across * 0.24, hl = Math.min(L * 0.45, across * 0.9);
+  const pts = [[-L / 2, -sw], [L / 2 - hl, -sw], [L / 2 - hl, -hw], [L / 2, 0], [L / 2 - hl, hw], [L / 2 - hl, sw], [-L / 2, sw]];
+  const c = Math.cos(a), sn = Math.sin(a);
+  return pts.map(([x, y]) => `${(w / 2 + x * c - y * sn).toFixed(2)},${(h / 2 + x * sn + y * c).toFixed(2)}`).join(' ');
+}
 function shapeSvg(n) {
   const { w, h } = n, s = n.style, dash = s.dash ? ' stroke-dasharray="6 4"' : '';
   const paint = `fill="${s.fill}" stroke="${s.stroke}" stroke-width="1.6"${dash}`;
@@ -572,6 +589,7 @@ function shapeSvg(n) {
     case 'text': return `<rect width="${w}" height="${h}" fill="${s.fill === 'none' ? 'transparent' : s.fill}" stroke="${s.stroke}"${dash}/>`;
     case 'frame': return `<rect width="${w}" height="${h}" rx="6" ${paint}/>`;
     default:
+      if (SHAPES[n.type].dir != null) return `<polygon points="${arrowPoints(n)}" stroke-linejoin="round" ${paint}/>`;
       if (SHAPES[n.type].icon) {
         const k = Math.min(w, h) / 24, ox = (w - 24 * k) / 2, oy = (h - 24 * k) / 2, col = s.stroke === 'none' ? '#4b5565' : s.stroke;
         return `<rect width="${w}" height="${h}" fill="${s.fill === 'none' ? 'transparent' : s.fill}" stroke="none"/><path d="${ICON_PATHS[n.type]}" transform="translate(${ox} ${oy}) scale(${k})" fill="none" stroke="${col}" stroke-width="${(1.6 / k).toFixed(3)}" vector-effect="none" stroke-linecap="round" stroke-linejoin="round"/>`
